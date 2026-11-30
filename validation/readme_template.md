@@ -18,7 +18,7 @@ Author: Islam Ghonaiem, ghonaiem@vgtai.com — questions on the method and its f
 *{{figure_caption}}*
 
 Checked on open field data: {{n_systems}} home storage systems, {{n_months}} months, {{n_tests}} field capacity tests.
-On the {{n_heldout}} held-out systems (not used to tune any threshold; seen at releases {{seen_releases}}, so these numbers are a third look, not a blind test):
+On the {{n_heldout}} held-out systems (not used to tune any threshold; seen at releases {{seen_releases}}, so these numbers are a {{look}} look, not a blind test):
 
 - LMO/NMC and NMC, {{v2_tests}} tests: median error {{v2_value}} points of nominal capacity, a test without an estimate counted as infinite (target ≤ {{v2_target}}): **{{v2_result}}**; over the {{v2_have}} tests with an estimate, {{v2_est_error}} points.
 - LFP, {{v3_tests}} tests: {{v3_missing}} have no estimate ({{v3_reasons}}) and the other {{v3_have}} read a median {{v3_bias}} points {{v3_direction}} (target: median error ≤ {{v3_target}} points, a test without an estimate counted as infinite): **{{v3_result}}**.
@@ -68,8 +68,8 @@ filled in silently.
 Thresholds were tuned on {{n_development}} development systems and frozen. The results below come from the
 {{n_heldout}} held-out systems and from synthetic packs with a known truth. The held-out systems were run once at the
 settings of releases {{seen_releases}} and once more at the settings of this version. The capacity plausibility
-rules and the power-capability rule of version {{previous_minor}} were found on them; the changes of this version were found on the
-pack simulator. What changed, with every check before and after: {{version_page_link}}. A failed check is published as
+rules and the power-capability rule of version {{rules_version}} were found on them; the changes of versions {{simulator_versions}} were found on the
+pack simulator and on synthetic packs. What changed, with every check before and after: {{version_page_link}}. A failed check is published as
 failed, with its reason.
 
 Configuration hashes: capacity `{{capacity_hash}}`, record `{{record_hash}}`. Every result file carries them.

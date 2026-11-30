@@ -9,8 +9,9 @@ Seeds: ``development`` (0-199), ``held-out`` (2000-2199, run once, on frozen cod
 A results file holds one seed set only (column ``seed_set``). Development runs write to ``data/sim_dev/``
 (git-ignored), never to ``validation/results/``; a held-out run writes to ``validation/results/sim_v03/``. The run
 of version 0.2 (seeds 1000-1199) stays in ``validation/results/sim/`` and ``checks_sim.csv``.
-``summary`` refuses a file whose configuration hashes differ from today's or whose seeds are not the 200
-held-out ones (``--development`` reads ``data/sim_dev/`` and allows any seeds).
+``summary`` refuses a file whose configuration hashes differ from release 0.3.0's (the held-out run, which version 0.4
+leaves unchanged) or whose seeds are not the 200 held-out ones (``--development`` reads ``data/sim_dev/``, allows any
+seeds and wants today's hashes).
 
 Usage:
     python validation/sim_cases.py run heat leak --seeds 0-9 --processes 2
@@ -148,7 +149,7 @@ def read_results(folder: Path, development: bool) -> list[tuple[str, pd.DataFram
             print(f"{name}: no results file {path.name}, skipped")
             continue
         table = pd.read_csv(path, keep_default_na=False, na_values=[""])
-        for column, value in sim_truth.HASHES.items():
+        for column, value in (sim_truth.HASHES if development else sim_truth.HASHES_V03).items():
             if set(table[column]) != {value}:
                 raise SystemExit(f"{path.name}: {column} is {sorted(set(table[column]))}, today's is {value}: run it again")
         if not development:

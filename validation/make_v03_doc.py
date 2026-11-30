@@ -1,12 +1,13 @@
 """Write ``docs/06_version_0_3.md``: what version 0.3 changed, and what it does on the same data.
 
-Every number comes from ``validation/results/`` (today's files, at the 0.3 settings), from the files of
-release 0.2.0 (``git show v0.2.0:<path>``) or from the settings themselves (``CapacityConfig()`` and its
-``v0_2()``); none is typed. It refuses to build from results of other settings.
+Every number comes from the files of release 0.3.0 (``git show v0.3.0:<path>``), from those of release 0.2.0
+(``git show v0.2.0:<path>``), from ``validation/results/diag_fade_truth.csv`` or from the settings themselves
+(``CapacityConfig().v0_3()`` and ``v0_2()``); none is typed. It refuses to build from results of other settings.
 
-Reads ``checks_phase2.csv`` and ``checks_phase3.csv`` (today and at the tag), ``checks_v03.csv`` (F1, R2, W7),
-``checks_sim_v03.csv`` (the simulator, seeds 2000-2199), ``diag_fade_band.csv`` (why V6 fell),
-``phase2/system_*_monthly.csv`` and ``phase2/system_*_summary.json`` (today and at the tag).
+Reads, at each tag, ``checks_phase2.csv`` and ``checks_phase3.csv``, ``phase2/system_*_monthly.csv`` and
+``phase2/system_*_summary.json``; at release 0.3.0, ``checks_v03.csv`` (F1, R2, W7), ``checks_sim_v03.csv`` (the
+simulator, seeds 2000-2199) and ``diag_fade_band.csv`` (why V6 fell); and today's ``diag_fade_truth.csv`` (which
+fade the rate reports).
 
 Usage:
     python validation/make_v03_doc.py
@@ -36,8 +37,9 @@ RESULTS = ROOT / "validation" / "results"
 DOCS = ROOT / "docs"
 PAGE = "06_version_0_3.md"
 TAG = "v0.2.0"
+RELEASE = "v0.3.0"  # the release this page is about; its results are read from the tag
 HELD_OUT = tuple(i for i in figgener.SYSTEM_IDS if i not in DEVELOPMENT)
-NOW = {"capacity": config_hash(CapacityConfig()), "record": config_hash(RecordConfig())}
+NOW = {"capacity": config_hash(CapacityConfig().v0_3()), "record": config_hash(RecordConfig().v0_3())}
 THEN = {"capacity": config_hash(CapacityConfig().v0_2()), "record": config_hash(RecordConfig().v0_2())}
 
 #: What each setting of version 0.3 does (words only; the values are read from the settings).
@@ -53,41 +55,42 @@ WHAT = {
 }
 
 
-def tag_text(path: str) -> str:
-    done = subprocess.run(["git", "show", f"{TAG}:{path}"], cwd=ROOT, capture_output=True, text=True)
+def tag_text(path: str, tag: str = TAG) -> str:
+    done = subprocess.run(["git", "show", f"{tag}:{path}"], cwd=ROOT, capture_output=True, text=True)
     if done.returncode != 0:
-        raise SystemExit(f"{TAG} has no {path}")
+        raise SystemExit(f"{tag} has no {path}")
     return done.stdout
 
 
-def read(name: str, tag: bool = False) -> pd.DataFrame:
-    if tag:
-        return pd.read_csv(io.StringIO(tag_text(f"validation/results/{name}")), keep_default_na=False)
-    return pd.read_csv(RESULTS / name, keep_default_na=False)
+def read(name: str, tag: str = RELEASE, **kw) -> pd.DataFrame:
+    return pd.read_csv(io.StringIO(tag_text(f"validation/results/{name}", tag)), **{"keep_default_na": False, **kw})
 
 
 def load() -> dict:
-    ctx = {"p2": read("checks_phase2.csv"), "p3": read("checks_phase3.csv"), "p2_tag": read("checks_phase2.csv", True),
-           "p3_tag": read("checks_phase3.csv", True), "v03": read("checks_v03.csv"), "sim": read("checks_sim_v03.csv"),
-           "fade": pd.read_csv(RESULTS / "diag_fade_band.csv")}
+    ctx = {"p2": read("checks_phase2.csv"), "p3": read("checks_phase3.csv"), "p2_tag": read("checks_phase2.csv", TAG),
+           "p3_tag": read("checks_phase3.csv", TAG), "v03": read("checks_v03.csv"), "sim": read("checks_sim_v03.csv"),
+           "fade": read("diag_fade_band.csv", keep_default_na=True),
+           "truth": pd.read_csv(RESULTS / "diag_fade_truth.csv", dtype={"config_hash": str}).set_index("setting")}
     found = set(ctx["p2"]["config_hash"]) | set(ctx["p3"]["capacity_config_hash"])
     if found != {NOW["capacity"]} or set(ctx["p3"]["record_config_hash"]) != {NOW["record"]}:
-        raise SystemExit(f"results come from {sorted(found)}, not today's {NOW}: rebuild them first")
+        raise SystemExit(f"{RELEASE}'s results come from {sorted(found)}, not its settings {NOW}")
+    if ctx["truth"].loc["v02", "config_hash"] != THEN["capacity"]:
+        raise SystemExit("diag_fade_truth.csv: its v02 row is not release 0.2.0's settings")
     if set(ctx["p2_tag"]["config_hash"]) != {THEN["capacity"]}:
         raise SystemExit(f"{TAG}'s checks are not of the 0.2 settings")
     monthly, summary = {}, {}
     for sid in figgener.SYSTEM_IDS:
         name = f"phase2/system_{sid:02d}"
-        monthly[sid] = (pd.read_csv(RESULTS / f"{name}_monthly.csv"),
+        monthly[sid] = (pd.read_csv(io.StringIO(tag_text(f"validation/results/{name}_monthly.csv", RELEASE))),
                         pd.read_csv(io.StringIO(tag_text(f"validation/results/{name}_monthly.csv"))))
-        summary[sid] = (json.loads((RESULTS / f"{name}_summary.json").read_text()),
+        summary[sid] = (json.loads(tag_text(f"validation/results/{name}_summary.json", RELEASE)),
                         json.loads(tag_text(f"validation/results/{name}_summary.json")))
     ctx["monthly"], ctx["summary"] = monthly, summary
     return ctx
 
 
 def settings_table() -> str:
-    now, then = asdict(CapacityConfig()), _V0_2["CapacityConfig"]
+    now, then = asdict(CapacityConfig().v0_3()), _V0_2["CapacityConfig"]
     rows = [{"Setting": f"`{k}`", "0.2": value_text(then[k]), "0.3": value_text(now[k]), "What it does": WHAT[k]} for k in then]
     return table(pd.DataFrame(rows))
 
@@ -152,15 +155,21 @@ def fade_lines(ctx: dict) -> list[str]:
              "Median half-width, points/year": f"{s.loc[k, 'median_half']:.3f}", "Mean error, points/year": f"{s.loc[k, 'mean_error']:+.3f}"}
             for k in names]
     v = s.loc["v03"]
+    truth = ctx["truth"]
     return [
         f"Check V6 judges the fade rate's band on {int(v['n'])} synthetic packs against the true usable fade "
         f"({v['truth_points_per_year']:.3f} points per year). It fell from {s.loc['v02', 'held_share']:.1%} to {v['held_share']:.1%}. The same packs "
-        "under five settings (`validation/diag_fade_band.py`) separate the two changes: the reading times double the bias "
-        f"({s.loc['v02', 'mean_error']:+.3f} → {s.loc['v02_read', 'mean_error']:+.3f} points per year), and the quadratic terms narrow the band "
+        "under five settings (`validation/diag_fade_band.py`) separate the two changes: the reading times move the mean error against the usable "
+        f"fade from {s.loc['v02', 'mean_error']:+.3f} to {s.loc['v02_read', 'mean_error']:+.3f} points per year, but against the fade the rate "
+        "reports, of the capacity between the rest voltages, they remove a bias "
+        f"({truth.loc['v02', 'mean_error_window']:+.3f} to {truth.loc['v02_read', 'mean_error_window']:+.3f}; `validation/diag_fade_truth.py`); "
+        "the quadratic terms narrow the band "
         f"(median half-width {s.loc['v03_lin', 'median_half']:.3f} → {v['median_half']:.3f}). Each alone leaves "
         f"{s.loc['v02_read', 'held_share']:.1%} (the reading times) and {s.loc['v03_start', 'held_share']:.1%} (the quadratic terms); together "
-        f"{v['held_share']:.1%}. The bias is "
-        f"{abs(v['mean_error'] / v['truth_points_per_year']):.1%} of the true fade. Not fixed in 0.3; no pass rule moved.",
+        f"{v['held_share']:.1%}. The mean error against the usable fade is "
+        f"{abs(v['mean_error'] / v['truth_points_per_year']):.1%} of it. Not fixed in 0.3; no pass rule moved. Version 0.4 adds the "
+        "band's missing term, the current sensor's gain, and a check of the quantity the rate reports (V6'): "
+        "[version 0.4 page](07_version_0_4.md).",
         "",
         table(pd.DataFrame(rows)),
         "",
@@ -175,8 +184,8 @@ def document(ctx: dict) -> str:
     out = [
         "# Version 0.3: what changed, and what it does on the same data",
         "",
-        f"Written by `validation/make_v03_doc.py` from `validation/results/` and from the files of release {TAG[1:]} "
-        f"(`git show {TAG}:<path>`). No number on this page is typed by hand.",
+        f"Written by `validation/make_v03_doc.py` from the files of releases {RELEASE[1:]} and {TAG[1:]} "
+        f"(`git show {RELEASE}:<path>`, `git show {TAG}:<path>`) and from `validation/results/`. No number on this page is typed by hand.",
         "",
         "## A third look, not a blind test",
         "",

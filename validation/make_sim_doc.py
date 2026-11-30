@@ -4,7 +4,7 @@ Written from the result files; no number on the page is typed. Every number, als
 file or from a case file; the words "passes" and "fails" are those of the rows' ``passed`` column.
 
 Version 0.3's section reads ``results/checks_sim_v03.csv`` (the case checks of version 0.3, seeds 2000-2199),
-``results/sim_v03/*.csv`` (its rows, today's settings), ``results/sim_v03/drift_pack.csv`` (``sim_drift_figure.py``) and
+``results/sim_v03/*.csv`` (its rows, release 0.3.0's settings), ``results/sim_v03/drift_pack.csv`` (``sim_drift_figure.py``) and
 ``results/diag_a4_band.csv`` (``diag_a4_band.py``). The sections of version 0.2 (the baseline, seeds 1000-1199, at the
 settings of release 0.2.0) read ``results/sim_checks.csv`` (the simulator's own checks), ``results/checks_sim.csv`` (the case checks),
 ``results/sim/{heat,imbalance,leak,cold,grid,drift}.csv`` (one row per pack), ``results/sim/one_path.csv``,
@@ -114,18 +114,18 @@ def load() -> dict:
     if not DEV:
         for name, file in CASE_FILES.items():
             t = pd.read_csv(V03 / file, keep_default_na=False, na_values=[""])
-            for column, value in sim_truth.HASHES.items():
+            for column, value in sim_truth.HASHES_V03.items():
                 if set(t[column]) != {value}:
-                    raise SystemExit(f"sim_v03/{file}: {column} is not today's {value}")
+                    raise SystemExit(f"sim_v03/{file}: {column} is not release 0.3.0's {value}")
         ctx["checks03"] = pd.read_csv(V03_CHECKS, keep_default_na=False)
         ctx["drift_pack"] = pd.read_csv(V03 / "drift_pack.csv", parse_dates=["time"])
         ctx["diag_a4"] = pd.read_csv(RESULTS / "diag_a4_band.csv", parse_dates=["time"])
         for name, frame in (("drift_pack.csv", ctx["drift_pack"]),):
-            if set(frame["capacity_config_hash"]) != {sim_truth.HASHES["capacity_config_hash"]}:
-                raise SystemExit(f"{name}: not today's settings")
-        want = config_hash(CapacityConfig())
+            if set(frame["capacity_config_hash"]) != {sim_truth.HASHES_V03["capacity_config_hash"]}:
+                raise SystemExit(f"{name}: not release 0.3.0's settings")
+        want = config_hash(CapacityConfig().v0_3())
         if set(ctx["diag_a4"].loc[ctx["diag_a4"]["setting"] == "v03", "config_hash"]) != {want}:
-            raise SystemExit("diag_a4_band.csv: its v03 rows are not today's settings: run it again")
+            raise SystemExit("diag_a4_band.csv: its v03 rows are not release 0.3.0's settings: run it again")
     return ctx
 
 
@@ -764,7 +764,7 @@ def fig_drift_pack(ctx: dict) -> tuple[str, str]:
 def v03_section(ctx: dict) -> list[str]:
     from sim_case_leak import MEMORY_DAYS
 
-    h3 = sim_truth.HASHES["capacity_config_hash"]
+    h3 = sim_truth.HASHES_V03["capacity_config_hash"]
     out = ["## Version 0.3 on new seeds", "",
            f"Version 0.3 of besslib (capacity settings `{h3}`) reads A1 with a linear and a quadratic voltage term at each end and with the time "
            "between the moments its two rests are read, and refuses a capacity whose full or empty level is not the pack's (charges that end above "

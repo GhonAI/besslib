@@ -6,7 +6,7 @@ reduced tables under four settings, which separate the two changes of version 0.
 
     v02        ``CapacityConfig().v0_2()``                    release 0.2.0
     v02_read   0.2 with ``rest_time = "reading"``            0.2 + the reading times
-    v03        ``CapacityConfig()``                           version 0.3 (quadratic terms + reading times)
+    v03        ``CapacityConfig().v0_3()``                    release 0.3.0 (quadratic terms + reading times)
     v03_start  0.3 with ``rest_time = "start"``               0.3 without the reading times
 
 (Rules A and B and the other 0.3 settings refuse a month or not; they do not move a value.)
@@ -42,7 +42,7 @@ NAMES = ("v02", "v02_read", "v03", "v03_start")
 def settings() -> dict:
     from besslib.soh.config import CapacityConfig
 
-    c3 = CapacityConfig()
+    c3 = CapacityConfig().v0_3()  # release 0.3.0, the setting this diagnosis is about
     c2 = c3.v0_2()
     return {"v02": c2, "v02_read": dataclasses.replace(c2, rest_time="reading"), "v03": c3,
             "v03_start": dataclasses.replace(c3, rest_time="start")}

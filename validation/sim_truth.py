@@ -47,6 +47,12 @@ HASHES = {
     "capacity_config_hash": config_hash(CapacityConfig()),
     "record_config_hash": config_hash(RecordConfig()),
 }
+#: The settings of version 0.3's held-out run (``results/sim_v03/``). Version 0.4 changed only the fade rate's band
+#: (``fade_gain_term``), which no case reads; ``check_v04.py --sim`` shows that run stands for 0.4.
+HASHES_V03 = {
+    "capacity_config_hash": config_hash(CapacityConfig().v0_3()),
+    "record_config_hash": config_hash(RecordConfig().v0_3()),
+}
 
 
 def tags() -> dict:

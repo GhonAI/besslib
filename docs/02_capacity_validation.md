@@ -4,19 +4,19 @@ Written by `validation/make_capacity_doc.py` from `validation/results/`. No numb
 
 besslib estimates the capacity between two stated rest voltages of a home storage system from its daily operation, with a 90 % band, and
 compares it with the field capacity tests measured again on the reference page ([`01_reference.md`](01_reference.md)). The settings were
-tuned on the 7 development systems, then frozen. The 14 held-out systems were run at the settings of releases 0.1.0 and 0.2.0, then once at these ([what changed](06_version_0_3.md)).
+tuned on the 7 development systems, then frozen. The 14 held-out systems were run at the settings of releases 0.1.0, 0.2.0 and 0.3.0, then once at these ([what changed](07_version_0_4.md)).
 The headline comes from held-out systems only.
 
 ## Result
 
-- **Configuration:** `b30137b3f868`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at it. They had been run before, at the settings of releases 0.1.0 (`109e9eb1efa5`) and 0.2.0 (`b3959941c19b`).
+- **Configuration:** `afc2e725349e`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at it. They had been run before, at the settings of releases 0.1.0 (`109e9eb1efa5`), 0.2.0 (`b3959941c19b`) and 0.3.0 (`b30137b3f868`).
 - **Held-out systems with results:** 14 of 14.
-- **Checks passed:** V2, V5 LMO/NMC, V7, V8. **Failed:** V3, V4, V5 NMC, V5 LFP, V6.
+- **Checks passed:** V2, V5 LMO/NMC, V6', W-fade, V7, V8. **Failed:** V3, V4, V5 NMC, V5 LFP, V6.
   - V3 failed: median absolute error infinite (5 of 10 tests without an estimate) (rule <= 5 points, bias shown); median error +4.62 points; 5 of the 5 estimates read above the test.
   - V4 failed: the band held 9 of 28 tests (rule >= 80 %).
   - V5 NMC failed: held-out mean -1.15 points per year against the paper's -1.9 (rule within +-0.5).
   - V5 LFP failed: held-out mean -2.73 points per year against the paper's -2.0 (rule within +-0.5).
-  - V6 failed: band held the true usable fade (-1.88) in 27.0% (rule 85-95 %).
+  - V6 failed: band held the true usable fade (-1.88) in 35.5% (rule 85-95 %).
 - **Held-out field tests compared:** 38 of 38; with an estimate: 27.
 - **Held-out LMO/NMC and NMC:** median absolute error 2.62 points of nominal capacity; 90 % band held the test in 9 of 28 (32%).
 - **Held-out LFP:** median absolute error infinite (5 of 10 tests without an estimate); 90 % band held the test in 1 of 10 (10%).
@@ -46,7 +46,11 @@ The headline comes from held-out systems only.
 | V5 info | all NMC (6 systems) | mean fade -1.13 points/year | information |  |
 | V5 | held-out LFP (4 systems) | mean fade -2.73 points/year; paper -2.0; without one system -3.18 to -2.09 | within +-0.5 | **fail** |
 | V5 info | all LFP (7 systems) | mean fade -1.48 points/year | information |  |
-| V6 | 200 synthetic packs | band held the true usable fade (-1.88) in 27.0% | 85-95 % | **fail** |
+| V6 | 200 synthetic packs | band held the true usable fade (-1.88) in 35.5% | 85-95 % | **fail** |
+| V6' | 200 synthetic packs, seeds 3000-3199 | band held each pack's rest-voltage fade in 175 of 200 (87.5%); mean error +0.0005 points/year, limit +-0.0018 (200 packs with an estimate) | 85-95 % and mean error within 2 sd / sqrt(n) | pass |
+| W-fade | 200 synthetic packs, seeds 3000-3199 | median half-width 0.0190 points/year, 0.75 x release 0.2.0's 0.0252 (seeds 1-200) | median half-width <= 1.0 x release 0.2.0's | pass |
+| V6' info | 200 synthetic packs, seeds 1-200 (where the fade band was built; information) | band held each pack's rest-voltage fade in 174 of 200 (87.0%); mean error +0.0001 points/year, limit +-0.0017 (200 packs with an estimate) | information |  |
+| W-fade info | 200 synthetic packs, seeds 1-200 (where the fade band was built; information) | median half-width 0.0190 points/year, 0.75 x release 0.2.0's 0.0252 (seeds 1-200) | information |  |
 | V7 | core against batch path, 90 daily estimates (months of tests 01/1, 07/1, 17/2) | max relative difference 2.0e-13 | <= 1e-6 | pass |
 | V8 | 21 systems | one command per system: python validation/run_capacity.py &lt;id> | all 21 rebuilt with one hash | pass |
 
@@ -144,10 +148,10 @@ The held-out LFP rates range over 3.25 points per year across 4 systems; the mea
 
 ### V6: 200 synthetic packs
 
-Value: band held the true usable fade (-1.88) in 27.0%. Pass rule: 85-95 %.
+Value: band held the true usable fade (-1.88) in 35.5%. Pass rule: 85-95 %.
 
 - Truth: the expected fade of the charge between the BMS stops, -1.88 points per year. Mean estimate -1.90.
-- Held: 54 of 200 (27.0%). Against the fade of the capacity between the rest voltages the fit reads at (mean -1.90; chosen after the first results, information): 169 of 200 (84.5%).
+- Held: 71 of 200 (35.5%). Against the fade of the capacity between the rest voltages the fit reads at (mean -1.90; chosen after the first results, information): 174 of 200 (87.0%).
 
 The two truths differ because the fit reads the capacity at rest voltages, not at the BMS stops ([version 0.2 page](04_version_0_2.md#what-the-capacity-measures-and-what-the-checks-compare-it-with)).
 
@@ -162,7 +166,7 @@ These are the systems the settings were tuned on. They are not a result and are 
 | Development LFP | 9 of 9 | 8 | 1.18 | +0.60 | 5 of 9 (56%) | 2.10 |
 | Development, all | 22 of 22 | 18 | 1.83 | +0.60 | 7 of 22 (32%) | 1.63 |
 
-The rest search and the memory time were chosen in version 0.1 (`109e9eb1efa5`) and kept. Version 0.2 tuned one setting on these 22 tests, the trend gate (`validation/tune_trend.py`; it chose `b3959941c19b`, the 0.2 configuration). Version 0.3 tuned one more, the gate of the quadratic voltage terms (`validation/tune_quadratic.py`). It chose `b30137b3f868`, the frozen configuration: median absolute error 1.83 points, 18 with an estimate, band coverage 32%. The frozen run gives the same numbers.
+The rest search and the memory time were chosen in version 0.1 (`109e9eb1efa5`) and kept. Version 0.2 tuned one setting on these 22 tests, the trend gate (`validation/tune_trend.py`; it chose `b3959941c19b`, the 0.2 configuration). Version 0.3 tuned one more, the gate of the quadratic voltage terms (`validation/tune_quadratic.py`). It chose `b30137b3f868`, the 0.3 configuration: median absolute error 1.83 points, 18 with an estimate, band coverage 32%. The frozen run gives the same numbers.
 
 ## Every system over time
 
@@ -265,19 +269,19 @@ between the system's own stops that a field test runs to.
 
 | System | Set | Chemistry | Rate, points/year [90 % band] | Bootstrap 90 % | Bootstrap ÷ band width | Per 100 EFC [90 % band] | EFC per year | Span, years | Pairs full-empty / same-kind | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 01 | development | LMO/NMC | -2.67 [-2.78, -2.56] | [-2.81, -2.44] | 1.69 | -2.16 [-2.25, -2.07] | 124 | 6.4 | 782 / 382 | estimated |
-| 02 | held-out | LMO/NMC | -3.55 [-3.64, -3.45] | [-3.67, -3.44] | 1.21 | -2.10 [-2.16, -2.04] | 169 | 5.9 | 750 / 791 | estimated |
-| 03 | held-out | LMO/NMC | -3.57 [-3.63, -3.52] | [-3.64, -3.50] | 1.25 | -2.04 [-2.08, -2.01] | 175 | 5.5 | 1142 / 446 | estimated |
+| 01 | development | LMO/NMC | -2.67 [-2.78, -2.56] | [-2.81, -2.44] | 1.68 | -2.16 [-2.25, -2.07] | 124 | 6.4 | 782 / 382 | estimated |
+| 02 | held-out | LMO/NMC | -3.55 [-3.65, -3.45] | [-3.67, -3.44] | 1.19 | -2.10 [-2.16, -2.04] | 169 | 5.9 | 750 / 791 | estimated |
+| 03 | held-out | LMO/NMC | -3.57 [-3.63, -3.51] | [-3.64, -3.50] | 1.19 | -2.04 [-2.08, -2.01] | 175 | 5.5 | 1142 / 446 | estimated |
 | 04 | development | LMO/NMC | -3.73 [-3.93, -3.52] | [-4.02, -3.36] | 1.58 | -1.95 [-2.06, -1.84] | 191 | 5.5 | 850 / 678 | estimated |
-| 05 | held-out | LMO/NMC | -3.41 [-3.45, -3.38] | [-3.52, -3.32] | 2.93 | -1.93 [-1.95, -1.91] | 177 | 5.0 | 743 / 519 | estimated |
+| 05 | held-out | LMO/NMC | -3.41 [-3.45, -3.37] | [-3.52, -3.32] | 2.66 | -1.93 [-1.95, -1.91] | 177 | 5.0 | 743 / 519 | estimated |
 | 06 | held-out | LMO/NMC | -3.21 [-3.46, -2.97] | [-3.39, -2.94] | 0.93 | -2.18 [-2.34, -2.01] | 148 | 5.3 | 992 / 378 | estimated |
 | 07 | development | NMC | -0.75 [-1.32, -0.18] | [-1.43, -0.22] | 1.06 | -0.63 [-1.11, -0.15] | 119 | 6.0 | 71 / 770 | estimated |
 | 08 | held-out | NMC | -2.05 [-2.24, -1.86] | [-2.30, -1.74] | 1.48 | -1.43 [-1.57, -1.30] | 143 | 5.7 | 173 / 541 | estimated |
 | 09 | held-out | NMC | – [–, –] | [–, –] | – | – [–, –] | – | 6.1 | 85 / 356 | not possible: the capacity is implausible at 2020-06-30 (charges end above the full level) |
 | 10 | held-out | NMC | +0.60 [-1.69, +2.90] | [-1.99, +3.60] | 1.22 | +0.63 [-1.76, +3.01] | 96 | 5.0 | 108 / 320 | estimated |
-| 11 | development | NMC | -1.38 [-1.68, -1.08] | [-1.71, -1.03] | 1.13 | -0.58 [-0.71, -0.46] | 237 | 2.7 | 183 / 540 | estimated |
+| 11 | development | NMC | -1.38 [-1.68, -1.08] | [-1.71, -1.03] | 1.12 | -0.58 [-0.71, -0.46] | 237 | 2.7 | 183 / 540 | estimated |
 | 12 | held-out | NMC | -1.26 [-1.79, -0.73] | [-1.73, -0.80] | 0.87 | -0.95 [-1.35, -0.55] | 133 | 1.7 | 79 / 507 | estimated |
-| 13 | held-out | NMC | -1.92 [-1.97, -1.86] | [-2.07, -1.80] | 2.57 | -0.97 [-1.00, -0.94] | 198 | 2.3 | 499 / 387 | estimated |
+| 13 | held-out | NMC | -1.92 [-1.97, -1.86] | [-2.07, -1.80] | 2.53 | -0.97 [-1.00, -0.94] | 198 | 2.3 | 499 / 387 | estimated |
 | 14 | development | LFP | -1.06 [-1.30, -0.83] | [-1.40, -0.72] | 1.42 | -0.95 [-1.16, -0.73] | 113 | 3.6 | 47 / 376 | estimated |
 | 15 | held-out | LFP | -2.11 [-2.94, -1.28] | [-3.05, -1.32] | 1.04 | -2.07 [-2.88, -1.25] | 102 | 5.4 | 83 / 284 | estimated |
 | 16 | held-out | LFP | -1.37 [-1.49, -1.26] | [-1.50, -1.25] | 1.07 | -0.73 [-0.79, -0.67] | 188 | 2.7 | 76 / 236 | estimated |
@@ -291,7 +295,7 @@ EFC: equivalent full cycles, the charge moved divided by twice the nominal capac
 The band is the core's: a Student-t interval on the lag-1 sandwich standard error of the fit over all pairs.
 The month bootstrap resamples whole calendar months of pairs; it also keeps any correlation within a month
 (temperature, season, operation) that the band does not model. The two are shown side by side, not merged.
-Held-out systems: the bootstrap interval is wider than the band in 10 of 12 (median ratio 1.23, largest 2.93 on system 05).
+Held-out systems: the bootstrap interval is wider than the band in 10 of 12 (median ratio 1.20, largest 2.66 on system 05).
 Development systems: the bootstrap interval is wider than the band in 7 of 7 (median ratio 1.58, largest 2.20 on system 17).
 Where the bootstrap is much wider, the band understates the uncertainty of the rate.
 
@@ -343,9 +347,9 @@ charge the meter does not see (BMS supply, balancing, self-discharge, sensor off
   stop errors of its BMS; the full chain runs on each (rest detection, classification, pairs, fade rate) with the frozen settings.
 - Truth: the expected fade of the usable capacity, -1.88 points per year (the simulated capacity fades by -2.0; the BMS stops at voltage limits, so the usable part fades a little slower).
 - Mean estimate: -1.90 points per year.
-- The band held the truth in 54 of 200 packs (27.0%); each pack's own usable fade in 17.0%; the capacity fade in 0.0%.
+- The band held the truth in 71 of 200 packs (35.5%); each pack's own usable fade in 17.5%; the capacity fade in 0.0%.
 - Offset current: median absolute error 0.0001 A (true value -0.050 A).
-- Bootstrap ÷ band width: median 0.98.
+- Bootstrap ÷ band width: median 0.86.
 - **V6** (85-95 %): **fail**.
 
 **V7, the code path.** Core against batch path, 90 daily estimates (months of tests 01/1, 07/1, 17/2): max relative difference 2.0e-13 (rule <= 1e-6): **pass**.
@@ -393,7 +397,7 @@ Rest-anchored coulomb counting, after Figgener et al. (2024, Supplementary Metho
 
 When a step is not possible, the output says `not possible from this data` with the reason, and gives no value.
 
-Settings (`CapacityConfig()`, hash `b30137b3f868`):
+Settings (`CapacityConfig()`, hash `afc2e725349e`):
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -430,10 +434,11 @@ Settings (`CapacityConfig()`, hash `b30137b3f868`):
 | `above_full_min_rests` | 5 |  |
 | `above_full_share` | 0.1 |  |
 | `limits_share` | 0.25 |  |
+| `fade_gain_term` | True | the same gain error, added to the fade rate's band too (version 0.4) |
 
 ## How the settings were fixed
 
-The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); version 0.3: [version 0.3 page](06_version_0_3.md).
+The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md).
 
 - **Grid search** (27 settings: current threshold C/50, C/100, C/200; minimum rest duration, min 10, 20, 40; memory time, days 30, 90, 180). Rule: the lowest median
   absolute error among the settings whose 90 % band holds at least 80 % of the development tests;
@@ -561,7 +566,7 @@ python validation/make_capacity_doc.py        # this page and its figures
 The 21 system archives together are 21 GB (sizes from the Zenodo record, `validation/results/zenodo_files.json`). `run_capacity.py` reduces each held-out archive to its rest candidates and
 then deletes it. The tuning and the settings studies are rebuilt with `tune_capacity.py`, `edge_tolerance.py`,
 `level_window.py` and `synthetic_coverage.py` (V6) in `validation/`.
-Every result row carries the configuration hash; this page refuses to build from results of any hash other than `b30137b3f868`.
+Every result row carries the configuration hash; this page refuses to build from results of any hash other than `afc2e725349e`.
 
 ## Source and credit
 

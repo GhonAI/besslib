@@ -8,7 +8,7 @@ besslib computes the ten parameters that Annex VII of Regulation (EU) 2023/1542 
 
 ## Result
 
-- **Configuration:** capacity `b30137b3f868` (unchanged from the capacity page), record `d49cbfdcd5b6`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at them. They had been run before, at the settings of releases 0.1.0 (capacity `109e9eb1efa5`, record `c2f7f545cebb`) and 0.2.0 (capacity `b3959941c19b`, record `d49cbfdcd5b6`).
+- **Configuration:** capacity `afc2e725349e` (unchanged from the capacity page), record `d49cbfdcd5b6`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at them. They had been run before, at the settings of releases 0.1.0 (capacity `109e9eb1efa5`, record `c2f7f545cebb`), 0.2.0 (capacity `b3959941c19b`, record `d49cbfdcd5b6`) and 0.3.0 (capacity `b30137b3f868`, record `d49cbfdcd5b6`).
 - **Held-out records:** 14 of 14.
 - **Passed:** W1, W2 growth, W5, W7, W8, X5, W4, W9, W10. **Failed:** W2 value, W7 (0.3 rule), W6. **Not possible:** W3. **Not run:** none.
   - W2 value failed (200 synthetic packs: resistance at the weighted mean age of the days in memory): fails under each truth: same days 200 of 200 (too wide: that truth shares every day with the estimate; the systematic half-width alone holds 187); at the date 0 of 200 (the estimate lags the growing resistance by a median 2.3%); at 25 degrees C 90 of 200 (no temperature model; the days read a median +0.9%) (rule 85-95 %).
@@ -64,7 +64,7 @@ System 05 is a held-out system; it was named for this page before any result exi
 - **Date of the record:** 2022-09-12 23:59:59 (the last sample).
 - **Pack:** Figgener 2024, system 05; LMO/NMC; 40 cells in series, 1 in parallel; nominal 15 Ah, 2.2 kWh. Reference capacity: 15 Ah.
 - **Sampling interval:** 1 s. **Band level:** 90 %.
-- **Configuration:** capacity `b30137b3f868`, record `d49cbfdcd5b6`.
+- **Configuration:** capacity `afc2e725349e`, record `d49cbfdcd5b6`.
 - **Field list:** Regulation (EU) 2023/1542, Annex VII, consolidated version of 31 July 2025.
 
 | Code | Annex VII field | What is computed | Value [band] | Unit | Events | Status |
@@ -414,7 +414,7 @@ Not verified: any published resistance or efficiency figure for these 21 systems
 
 ## Settings
 
-Record settings (`RecordConfig()`, hash `d49cbfdcd5b6`). The capacity settings (`CapacityConfig()`, hash `b30137b3f868`) are those of the capacity page, unchanged.
+Record settings (`RecordConfig()`, hash `d49cbfdcd5b6`). The capacity settings (`CapacityConfig()`, hash `afc2e725349e`) are those of the capacity page, unchanged.
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -451,7 +451,7 @@ The current-step filter was tuned in version 0.1 (the record hashes above) and k
 
 ## Version 0.2
 
-Version 0.2 changed the capacity fit (rest-voltage terms, a trend, the band's forgetting, plausibility rules) and made A2 follow A5 ([version 0.2 page](04_version_0_2.md)). Version 0.3 adds a quadratic term at each end of the fit, takes the time of a pair between the moments its rests are read, and refuses a capacity whose levels are not the pack's. The held-out systems were seen at the settings of releases 0.1.0 and 0.2.0 before. What changed, and every check before and after, is on the [version 0.3 page](06_version_0_3.md).
+Version 0.2 changed the capacity fit (rest-voltage terms, a trend, the band's forgetting, plausibility rules) and made A2 follow A5 ([version 0.2 page](04_version_0_2.md)). Version 0.3 adds a quadratic term at each end of the fit, takes the time of a pair between the moments its rests are read, and refuses a capacity whose levels are not the pack's ([version 0.3 page](06_version_0_3.md)). Version 0.4 adds the current sensor's gain error to the fade rate's band and changes no field of the record. The held-out systems were seen at the settings of releases 0.1.0, 0.2.0 and 0.3.0 before. What changed, and every check before and after, is on the [version 0.4 page](07_version_0_4.md).
 
 ## Rebuild
 
@@ -465,7 +465,7 @@ python validation/check_annex_vii.py                # the checks W1-W10
 python validation/make_annex_vii_doc.py             # this page and its figures
 ```
 
-The current-step filter is tuned again with `validation/tune_resistance.py`. Every result row carries both configuration hashes; this page refuses to build from results of any hash other than capacity `b30137b3f868` and record `d49cbfdcd5b6`.
+The current-step filter is tuned again with `validation/tune_resistance.py`. Every result row carries both configuration hashes; this page refuses to build from results of any hash other than capacity `afc2e725349e` and record `d49cbfdcd5b6`.
 
 ## Source and credit
 

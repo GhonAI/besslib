@@ -13,7 +13,7 @@
  },
  "masked_windows": 3,
  "reference_capacity_ah": 300.0,
- "config_hash": "b30137b3f868",
+ "config_hash": "afc2e725349e",
  "n_pairs": 284,
  "status": "not possible from this data: the capacity is implausible at 2020-04-30 (charges end above the full level)",
  "span_years": 3.8807537645448327,

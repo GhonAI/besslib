@@ -1,9 +1,10 @@
-"""Write ``docs/limits.md`` and ``validation/results/limits.csv``: the known limits of version 0.3.
+"""Write ``docs/limits.md`` and ``validation/results/limits.csv``: the known limits of version 0.4.
 
 The four limits release 0.1.0 named are found again by the same rules, applied to today's result
 files and to the files of the release tag v0.1.0 (``git show``). A limit whose rule finds nothing stays
 under "Fixed in version 0.2", with the number its rule gives now; one it still finds stays open. The
-limits version 0.3's own checks found (the simulator, V6) are open, with their rows. This
+limits version 0.3's own checks found (the simulator) are open, with their rows; the fade rate's band
+(V6, V6', W-fade) stands under the limit of the BMS stops since version 0.4. This
 script holds no number of any system. Check R4 tokenizes this file and refuses any number literal
 beyond a tiny set. The limits already published on the pages are listed with a link and no new
 number.
@@ -130,7 +131,7 @@ def limit_charge_loss() -> dict:
         "readme": f"{found} Version 0.3's rule for W7 ({rule03['pass_if']}): {rule03['result']}.",
         "fixed": False,
         "rule": rule,
-        "status": "Open: published as measured; no fix in 0.3.",
+        "status": "Open: published as measured; no fix in 0.3 or 0.4.",
         "systems": "synthetic packs",
         "files": "validation/results/checks_phase3.csv, validation/results/checks_v03.csv, validation/results/synthetic_phase3.csv",
     }
@@ -265,8 +266,10 @@ def limit_band() -> dict:
                   f"dates: the test's rate gives {min(rate):+.2f} to {max(rate):+.2f} points of the gap "
                   "([simulator](05_simulator.md#version-03-on-new-seeds)). No band term for the test's quantity is planned. The cause of "
                   "the field misses is not verified ([version 0.3 page](06_version_0_3.md)).",
+        "also": fade_rate_too(),
         "systems": "synthetic packs",
-        "files": "validation/results/synthetic_lag.csv, validation/results/checks_sim_v03.csv",
+        "files": "validation/results/synthetic_lag.csv, validation/results/checks_sim_v03.csv, "
+                 "validation/results/synthetic_coverage.csv, validation/results/synthetic_coverage_seeds_3000-3199.csv",
     }
 
 
@@ -318,29 +321,31 @@ def limit_a4_lag() -> dict:
         "fixed": False,
         "rule": "T3a of the pack simulator, case 3, and the four-setting diagnosis `validation/diag_a4_band.py` "
                 "([page](05_simulator.md#version-03-on-new-seeds)).",
-        "status": "Open: published as measured; no fix in 0.3.",
+        "status": "Open: published as measured; no fix in 0.3 or 0.4.",
         "systems": "simulated packs",
         "files": "validation/results/checks_sim_v03.csv, validation/results/diag_a4_band.csv",
     }
 
 
-def limit_fade_band() -> dict:
-    row = pd.read_csv(RESULTS / "checks_phase2.csv", keep_default_na=False)
-    v6 = row[row["check"] == "V6"].iloc[0]
-    found = (f"On {v6['scope']} the band of the fade rate {head(v6['value']).replace('band held', 'held')} (rule "
-             f"{v6['pass_if']}: {v6['result']}). The reading times move the rate's bias, the quadratic terms narrow its band; "
-             "together the band is too narrow for the bias.")
-    return {
-        "title": "The fade rate's band is too narrow on synthetic packs",
-        "short": "fade-rate band",
-        "what": "The capacity fade per year (`fade_rate`) carries a band that should hold the true fade.",
-        "found": found,
-        "fixed": False,
-        "rule": "V6, and the five-setting diagnosis `validation/diag_fade_band.py` ([version 0.3 page](06_version_0_3.md#why-v6-fell)).",
-        "status": "Open: published as measured; no fix in 0.3.",
-        "systems": "synthetic packs",
-        "files": "validation/results/synthetic_coverage.csv, validation/results/diag_fade_band.csv",
-    }
+def fade_rate_too() -> str:
+    """The fade rate's band under limit 1 (version 0.4): checks V6', W-fade and V6, read from ``checks_phase2.csv``."""
+    table = pd.read_csv(RESULTS / "checks_phase2.csv", keep_default_na=False)
+    row = {c: table[table["check"] == c].iloc[0] for c in ("V6", "V6'", "W-fade")}
+    held, n, share = grab(r"in (\d+) of (\d+) \(([\d.]+)%\)", row["V6'"]["value"])
+    mean, limit = grab(r"mean error ([+-][\d.]+) points/year, limit \+-([\d.]+)", row["V6'"]["value"])
+    times = grab(r"([\d.]+) x release", row["W-fade"]["value"])[0]
+    coverage = pd.read_csv(RESULTS / "synthetic_coverage.csv")
+    v6_held, v6_n = int(coverage["held"].astype(bool).sum()), len(coverage)
+    v6_share = grab(r"in ([\d.]+)%", row["V6"]["value"])[0]
+    if f"{v6_held / v6_n * 100:.1f}" != v6_share:
+        sys.exit("the V6 row of checks_phase2.csv does not agree with synthetic_coverage.csv")
+    prime, cap, v6 = row["V6'"], row["W-fade"], row["V6"]
+    return (f"The fade rate per year (`fade_rate`) is the fade of the same capacity between the rest voltages. Since version 0.4 its "
+            f"{BAND} band carries the current sensor's gain error. It holds that fade in {held} of {n} new synthetic packs ({share} %; "
+            f"mean error {mean} points/year, limit ±{limit}; check V6', {prime['result']}), with a median half-width {times} times "
+            f"release 0.2.0's (check W-fade, {cap['result']}). It does not hold the fade of the charge between the BMS stops: "
+            f"{v6_held} of {v6_n} ({v6_share} %; check V6, rule {v6['pass_if']}, {v6['result']}). No band term for that "
+            "quantity is planned.")
 
 
 def check_name(check: str, scope: str) -> str:
@@ -399,7 +404,7 @@ def main() -> None:
     check_r4()
     known = [limit_band(), limit_charge_loss(), limit_zero_capacity(), limit_power_without_resistance()]
     fixed = [f for f in known if f["fixed"]]
-    still = [f for f in known if not f["fixed"]] + [limit_partial_windows(), limit_a4_lag(), limit_fade_band()]
+    still = [f for f in known if not f["fixed"]] + [limit_partial_windows(), limit_a4_lag()]
     rows = [
         {"id": k, "status": "fixed" if f["fixed"] else "open", "title": f["title"], "short": f["short"],
          "found": f["found"], "readme": f.get("readme", f["found"]), "systems": f["systems"], "files": f["files"]}
@@ -411,16 +416,17 @@ def main() -> None:
         return ["- **File:** " + ", ".join(f"`{name}`" for name in f["files"].split(", "))] if f["files"] else []
 
     lines = [
-        "# Known limits of version 0.3",
+        "# Known limits of version 0.4",
         "",
         "Every number on this page is written by `validation/make_limits.py` from the result files, today's and those of "
         f"release {TAG.lstrip('v')} (tag `{TAG}`).",
         "",
-        "## Open in version 0.3",
+        "## Open in version 0.4",
         "",
     ]
     for k, f in enumerate(still, start=1):
         lines += [f"### {k}. {f['title']}", "", f"- **What:** {f['what']}", f"- **The number:** {f['found']}",
+                  *([f"- **The fade rate, too:** {f['also']}"] if f.get("also") else []),
                   f"- **The rule that found it:** {f['rule']}", *files_line(f), f"- **Status:** {f['status']}", ""]  # fmt: skip
     lines += ["## Fixed in version 0.2", "",
               "Found in release 0.1.0 and fixed in version 0.2: the same rule, applied to today's results, still finds no fault.", ""]  # fmt: skip

@@ -58,6 +58,7 @@ RECORD_SYSTEM = 5  # the system whose full record is shown: held-out, named befo
 FROZEN = {"capacity": config_hash(CapacityConfig()), "record": config_hash(RecordConfig())}  # read from the settings
 V0_1 = {"capacity": config_hash(CapacityConfig().v0_1()), "record": config_hash(RecordConfig().v0_1())}  # release 0.1.0
 V0_2 = {"capacity": config_hash(CapacityConfig().v0_2()), "record": config_hash(RecordConfig().v0_2())}  # release 0.2.0
+V0_3 = {"capacity": config_hash(CapacityConfig().v0_3()), "record": config_hash(RecordConfig().v0_3())}  # release 0.3.0
 NOT_RUN = "not run"
 NOT_POSSIBLE_CHECK = "not possible"  # a check whose rule says so when its references are too few (W3)
 NOT_POSSIBLE = "not possible from this data: "
@@ -626,8 +627,8 @@ def verdict_block(ctx: dict) -> list[str]:
         f"- **Configuration:** capacity `{ctx['hashes']['capacity']}` (unchanged from the capacity page), record "
         f"`{ctx['hashes']['record']}`, frozen on the development systems {ids_text(DEVELOPMENT)} and on synthetic packs "
         f"before the held-out systems were run at them. They had been run before, at the settings of releases 0.1.0 "
-        f"(capacity `{V0_1['capacity']}`, record `{V0_1['record']}`) and 0.2.0 (capacity `{V0_2['capacity']}`, record "
-        f"`{V0_2['record']}`).",
+        f"(capacity `{V0_1['capacity']}`, record `{V0_1['record']}`), 0.2.0 (capacity `{V0_2['capacity']}`, record "
+        f"`{V0_2['record']}`) and 0.3.0 (capacity `{V0_3['capacity']}`, record `{V0_3['record']}`).",
         f"- **Held-out records:** {len(held)} of {len(HELD_OUT)}"
         + (f" (not run: {ids_text([s for s in HELD_OUT if s not in held])})." if len(held) < len(HELD_OUT) else "."),
         f"- **Passed:** {', '.join(k for k in order if word[k] == 'pass') or 'none'}. "
@@ -1194,8 +1195,9 @@ def version_block(ctx: dict) -> list[str]:
         "Version 0.2 changed the capacity fit (rest-voltage terms, a trend, the band's forgetting, plausibility rules) "
         "and made A2 follow A5 ([version 0.2 page](04_version_0_2.md)). Version 0.3 adds a quadratic term at each end of "
         "the fit, takes the time of a pair between the moments its rests are read, and refuses a capacity whose levels "
-        "are not the pack's. The held-out systems were seen at the settings of releases 0.1.0 and 0.2.0 before. What "
-        "changed, and every check before and after, is on the [version 0.3 page](06_version_0_3.md).",
+        "are not the pack's ([version 0.3 page](06_version_0_3.md)). Version 0.4 adds the current sensor's gain error to "
+        "the fade rate's band and changes no field of the record. The held-out systems were seen at the settings of releases "
+        "0.1.0, 0.2.0 and 0.3.0 before. What changed, and every check before and after, is on the [version 0.4 page](07_version_0_4.md).",
     ]
 
 

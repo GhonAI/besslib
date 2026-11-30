@@ -118,7 +118,8 @@ def synthetic_rows(digest: str) -> list[tuple]:
              f"{v['mean_error']:+.4f} points/year, limit +-{v['limit']:.4f} ({v['n_estimated']} packs with an estimate)",
              v6_rule if judged else "information", v["passed"] if judged else None),
             ("W-fade" if judged else "W-fade info", scope,
-             f"median half-width {w['median_half']:.4f} points/year, {w['ratio']:.2f} x release 0.2.0's {w['v02_median_half']:.4f}",
+             f"median half-width {w['median_half']:.4f} points/year, {w['ratio']:.2f} x release 0.2.0's {w['v02_median_half']:.4f} "
+             f"(seeds {sc.V6_SEEDS[0]}-{sc.V6_SEEDS[1]})",
              w_rule if judged else "information", w["passed"] if judged else None),
         ]
 

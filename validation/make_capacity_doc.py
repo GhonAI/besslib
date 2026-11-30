@@ -47,6 +47,7 @@ from tune_capacity import DEVELOPMENT, MIN_COVERAGE, masks_for
 
 V0_1 = config_hash(CapacityConfig().v0_1())  # release 0.1.0, read from the settings
 V0_2 = config_hash(CapacityConfig().v0_2())  # release 0.2.0, read from the settings
+V0_3 = config_hash(CapacityConfig().v0_3())  # release 0.3.0, read from the settings
 MISMATCH = "04_version_0_2.md#what-the-capacity-measures-and-what-the-checks-compare-it-with"
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +94,7 @@ MEANING = {
     "sigma_q_rel": "relative weight: charge error of a pair, x charge moved",
     "sigma_soc_edge": "relative weight: state-of-charge error of one rest",
     "gain_error": "current sensor gain error, added to the capacity band",
+    "fade_gain_term": "the same gain error, added to the fade rate's band too (version 0.4)",
     "min_cross": "fewest full-to-empty or empty-to-full pairs in memory (decayed count)",
     "min_same": "fewest full-to-full or empty-to-empty pairs in memory (decayed count)",
     "fade_min_span_years": "fade rate: shortest span of full-to-empty pairs, years",
@@ -742,7 +744,7 @@ def headline(ctx: dict) -> list[str]:
     all_held = tests[tests["set"] == "held-out"]
     lines = [f"- **Configuration:** `{ctx['hash']}`, frozen on the development systems {ids_text(DEVELOPMENT)} "
              f"and on synthetic packs before the held-out systems were run at it. They had been run before, at "
-             f"the settings of releases 0.1.0 (`{V0_1}`) and 0.2.0 (`{V0_2}`)."]  # fmt: skip
+             f"the settings of releases 0.1.0 (`{V0_1}`), 0.2.0 (`{V0_2}`) and 0.3.0 (`{V0_3}`)."]  # fmt: skip
     lines.append(f"- **Held-out systems with results:** {len(held_ids)} of {len(HELD_OUT)}"
                  + (f" (missing: {ids_text([i for i in HELD_OUT if i not in s.index])})." if len(held_ids) < len(HELD_OUT) else "."))  # fmt: skip
     lines += verdict(ctx)
@@ -809,7 +811,8 @@ def development_block(ctx: dict) -> list[str]:
         f"Version 0.2 tuned one setting on these {int(gate['n_tests'])} tests, the trend gate (`validation/tune_trend.py`; "
         f"it chose `{gate['config_hash']}`, the 0.2 configuration). Version 0.3 tuned one more, the gate of the quadratic voltage "
         f"terms (`validation/tune_quadratic.py`). It chose `{chosen['config_hash']}`, "
-        + ("the frozen configuration" if same else f"not the frozen `{ctx['hash']}`")
+        + ("the frozen configuration" if same else "the 0.3 configuration" if chosen["config_hash"] == V0_3
+           else f"not the frozen `{ctx['hash']}`")
         + f": median absolute error {num(chosen['median_abs_error_points'])} points, "
         f"{int(chosen['n_estimated'])} with an estimate, band coverage {chosen['coverage']:.0%}. "
         + ("The frozen run gives the same numbers." if matches else "**The frozen run does not give the same numbers.**"),
@@ -1365,7 +1368,7 @@ def settings_block(ctx: dict) -> list[str]:
     return [
         "The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared "
         "with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); "
-        "version 0.3: [version 0.3 page](06_version_0_3.md).",
+        "version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md).",
         "",
         f"- **Grid search** ({len(tuning)} settings: {'; '.join(f'{k} {v}' for k, v in grid.items())}). Rule: the lowest median",
         f"  absolute error among the settings whose {BAND} band holds at least {MIN_COVERAGE:.0%} of the development tests;".replace("0%", "0 %"),
@@ -1688,7 +1691,7 @@ def document(ctx: dict, months: pd.DataFrame, system_figures: dict) -> str:
         f"besslib estimates the capacity between two stated rest voltages of a home storage system from its daily operation, with a {BAND} band, and",
         "compares it with the field capacity tests measured again on the reference page ([`01_reference.md`](01_reference.md)). The settings were",
         f"tuned on the {len(DEVELOPMENT)} development systems, then frozen. The {len(HELD_OUT)} held-out systems were run "
-        "at the settings of releases 0.1.0 and 0.2.0, then once at these ([what changed](06_version_0_3.md))"
+        "at the settings of releases 0.1.0, 0.2.0 and 0.3.0, then once at these ([what changed](07_version_0_4.md))"
         + ("." if all(i in ctx["summaries"].index for i in HELD_OUT) else
            f" ({sum(i in ctx['summaries'].index for i in HELD_OUT)} of {len(HELD_OUT)} have results)."),
         "The headline comes from held-out systems only.",

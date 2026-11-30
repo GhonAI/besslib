@@ -52,16 +52,21 @@ IMG = ROOT / "docs" / "img"
 TEMPLATE = ROOT / "validation" / "readme_template.md"
 PNG = {"Software": None}  # no version stamp: two runs give the same bytes
 SAMPLE_SYSTEM = 5
-VERSION_PAGE = ("0.3", "docs/06_version_0_3.md")  # the version page: what this version changed, every check before and after
-TAG = "v0.2.0"  # the previous release: the version sentence compares with its files
-SEEN = ("v0.1.0", "v0.2.0")  # the releases whose settings ran on the held-out systems before this version
+VERSION_PAGE = ("0.4", "docs/07_version_0_4.md")  # the version page: what this version changed, every check before and after
+TAG = "v0.3.0"  # the previous release: the version sentence compares with its files
+SEEN = ("v0.1.0", "v0.2.0", "v0.3.0")  # the releases whose settings ran on the held-out systems before this version
+FIXED_IN = "0.2"  # the version that fixed the limits listed as fixed, and found the plausibility and power-capability rules
+SIMULATOR_VERSIONS = ("0.3", "0.4")  # the versions whose changes were found on the pack simulator and on synthetic packs
+LOOK = {2: "third", 3: "fourth", 4: "fifth"}  # the held-out numbers are this look: one per release seen, and this version's
+#: Rows of ``checks_phase2.csv`` left out of the README's table (on docs/07 and docs/limits.md); V6' is shortened.
+V_LEAVE_OUT = ("V6' info", "W-fade", "W-fade info")
 
 
-def tag_file(path: str) -> str | None:
-    """A file of the previous release (``TAG``) as text; ``None`` when the tag does not have it."""
+def tag_file(path: str, tag: str = TAG) -> str | None:
+    """A file of the previous release (``TAG``, or ``tag``) as text; ``None`` when the tag does not have it."""
     import subprocess
 
-    done = subprocess.run(["git", "show", f"{TAG}:{path}"], cwd=ROOT, capture_output=True, text=True)
+    done = subprocess.run(["git", "show", f"{tag}:{path}"], cwd=ROOT, capture_output=True, text=True)
     return done.stdout if done.returncode == 0 else None
 BLUE = "#2a78d6"
 RAW = "https://raw.githubusercontent.com/GhonAI/besslib"
@@ -204,63 +209,48 @@ def test_details() -> dict:
 
 
 def version_sentence() -> str:
-    """What this version changed, and the held-out LMO/NMC and NMC tests against the previous release's files."""
-    def summary(t: pd.DataFrame) -> tuple[float, int, int, int]:
-        """Median error over the tests with an estimate, the tests held, and the two counts."""
-        t = t[t["chemistry"] != "LFP"]
-        est = t[t["capacity_ah"].notna()]
-        held = int(t["held"].astype(str).eq("True").sum())
-        return float(est["error_points"].abs().median()), held, len(est), len(t)
+    """What this version changed: the fade rate's band (V6', V6, W-fade), against the previous release's files.
 
-    text = tag_file("validation/results/phase2_tests.csv")
-    if text is None:
+    Refuses when a monthly capacity or a fade rate of any field system differs from the previous release's: the
+    sentence says none moved."""
+    for sid in figgener.SYSTEM_IDS:
+        name = f"validation/results/phase2/system_{sid:02d}"
+        monthly, summary = tag_file(f"{name}_monthly.csv"), tag_file(f"{name}_summary.json")
+        if monthly is None or summary is None:
+            refuse(f"the files of {TAG} cannot be read")
+        now, then = pd.read_csv(ROOT / f"{name}_monthly.csv", dtype=str), pd.read_csv(io.StringIO(monthly), dtype=str)
+        cols = [c for c in now.columns if c != "config_hash"]
+        if list(now.columns) != list(then.columns) or not now[cols].equals(then[cols]):
+            refuse(f"system {sid:02d}: a monthly capacity differs from {TAG}'s: write the sentence again")
+        if json.loads((ROOT / f"{name}_summary.json").read_text()).get("rate_points_per_year") != json.loads(summary).get("rate_points_per_year"):
+            refuse(f"system {sid:02d}: the fade rate differs from {TAG}'s: write the sentence again")
+    now, then = pd.read_csv(RESULTS / "checks_phase2.csv"), tag_file("validation/results/checks_phase2.csv")
+    if then is None:
         refuse(f"the files of {TAG} cannot be read")
-    (e_old, h_old, n_old, all_old), (e_new, h_new, n_est, n_all) = summary(held_tests(text)), summary(held_tests())
-    if n_all != all_old:
-        refuse("the two versions judge a different number of tests: write the sentence again")
+    then = pd.read_csv(io.StringIO(then))
+    prime, cap, v6, v6_then = check_row(now, "V6'"), check_row(now, "W-fade"), check_row(now, "V6"), check_row(then, "V6")
+    (share,) = parse(r"\(([\d.]+)%\)", prime["value"], "V6'")
+    (n,) = parse(r"^(\d+) synthetic packs", prime["scope"], "V6' packs")
+    (times,) = parse(r"([\d.]+) x release", cap["value"], "W-fade")
+    (s4,), (s3,) = parse(r"in ([\d.]+)%", v6["value"], "V6"), parse(r"in ([\d.]+)%", v6_then["value"], "V6 at the tag")
+    lfp = now[(now["check"] == "V5") & now["scope"].str.startswith("held-out LFP")]
+    if len(lfp) != 1:
+        refuse("checks_phase2.csv has no single V5 row for the held-out LFP systems")
+    fade, paper = parse(r"mean fade ([+-][\d.]+) points/year; paper ([+-][\d.]+)", lfp.iloc[0]["value"], "V5 LFP")
+    level = f"{CapacityConfig().level * 100:g} %"
     return (
-        f"**Version {VERSION_PAGE[0]}** reads the capacity with two quadratic voltage terms and the rests' reading times, and refuses "
-        f"mid-range storage against documented voltage limits. On the {n_all} held-out LMO/NMC and NMC field tests: median "
-        f"error {e_old:.2f} → {e_new:.2f} points over the {n_est} with an estimate (0.2: {n_old}); the band held "
-        f"{pct(h_old / all_old)} → {pct(h_new / n_all)}. {fade_sentence()} "
+        f"**Version {VERSION_PAGE[0]}** adds the current sensor's gain error to the fade rate's {level} band; no estimate moves. The band "
+        f"now holds the fade the rate reports, of the capacity between the rest voltages, in {share} % of {n} new synthetic packs (V6', "
+        f"{result_word(prime['result'])}), with a median half-width {times} times release 0.2.0's. Against the charge between the BMS stops "
+        f"it holds {s4} % (V6, {result_word(v6['result'])}; {TAG.lstrip('v').rsplit('.', 1)[0]}: {s3} %): the first known limit in another "
+        f"form. On the held-out field systems every capacity and fade rate is {TAG.lstrip('v').rsplit('.', 1)[0]}'s (LFP: {float(fade):+.2f} "
+        f"points/year against the paper's {float(paper):+.1f}, {result_word(lfp.iloc[0]['result'])}). "
         f"[What changed →]({{{{url_main:{VERSION_PAGE[1]}}}}})"
     )
 
 
 def pct(share: float) -> str:
     return f"{share * 100:.0f} %"
-
-
-def fade_sentence() -> str:
-    """The fade rate, 0.2 against 0.3: V5 on the held-out LFP systems and V6 on the synthetic packs."""
-    now, then = pd.read_csv(RESULTS / "checks_phase2.csv"), tag_file("validation/results/checks_phase2.csv")
-    if then is None:
-        refuse(f"the files of {TAG} cannot be read")
-    then = pd.read_csv(io.StringIO(then))
-
-    def lfp(t: pd.DataFrame) -> tuple:
-        row = t[(t["check"] == "V5") & t["scope"].str.startswith("held-out LFP")]
-        if len(row) != 1:
-            refuse("checks_phase2.csv has no single V5 row for the held-out LFP systems")
-        r = row.iloc[0]
-        fade, paper = parse(r"mean fade ([+-][\d.]+) points/year; paper ([+-][\d.]+)", r["value"], "V5 LFP")
-        (n,) = parse(r"\((\d+) systems\)", r["scope"], "V5 LFP systems")
-        return float(fade), float(paper), int(n), result_word(r["result"])
-
-    def v6(t: pd.DataFrame) -> tuple:
-        r = check_row(t, "V6")
-        (share,) = parse(r"in ([\d.]+)%", r["value"], "V6")
-        (n,) = parse(r"^(\d+) synthetic packs", r["scope"], "V6 packs")
-        return share, n, result_word(r["result"])
-
-    (f3, paper, n3, w3), (f2, _, n2, w2) = lfp(now), lfp(then)
-    (s3, packs, v3), (s2, _, v2) = v6(now), v6(then)
-    worse = "got worse" if (w2 == "passed" and w3 == "failed") or float(s3) < float(s2) else "changed"
-    return (
-        f"The fade rate {worse}: on the {n3} held-out LFP systems the mean is {f3:+.2f} points/year against the paper's "
-        f"{paper:+.1f} (0.2: {f2:+.2f} on {n2}, {w2}; now {w3}), and the band held the synthetic fade in {s3} % of {packs} "
-        f"packs (0.2: {s2} %; {v3})."
-    )
 
 
 def data_showed() -> str:
@@ -425,6 +415,14 @@ def checks_table(path: Path, leave_out: tuple[str, ...] = ()) -> str:
     for _, r in table.iterrows():
         if r["check"] in leave_out:
             continue
+        if r["check"] == "V6'":
+            r = r.copy()
+            share, mean, limit = parse(r"\(([\d.]+)%\); mean error ([+-][\d.]+) points/year, limit \+-([\d.]+)", r["value"], "V6'")
+            (seeds,) = parse(r"seeds ([\d-]+)", r["scope"], "V6' seeds")
+            (n,) = parse(r"^(\d+) synthetic packs", r["scope"], "V6' packs")
+            r["scope"] = f"{n} new synthetic packs (seeds {seeds})"
+            r["value"] = f"band held each pack's rest-voltage fade in {share}%; mean error {mean}, limit ±{limit}"
+            r["pass_if"] = r["pass_if"].replace(" / sqrt(n)", "/√n")
         info = r["result"] == ""
         rows.append([r["check"], r["scope"], r["value"], "information" if info else r["pass_if"],
                      "–" if info else {"pass": "passed", "fail": "failed"}.get(r["result"], r["result"])])  # fmt: skip
@@ -447,7 +445,7 @@ def limits_list() -> str:
         "at the battery terminals; resistance is a short-pulse value, not the impedance-spectroscopy one."
     )
     if len(fixed):
-        lines += ["", f"Fixed in version {TAG.lstrip('v').rsplit('.', 1)[0]}, by the same rules: " + ", ".join(fixed["short"])
+        lines += ["", f"Fixed in version {FIXED_IN}, by the same rules: " + ", ".join(fixed["short"])
                   + " ([limits]({{url_main:docs/limits.md}}))."]  # fmt: skip
     return "\n".join(lines)
 
@@ -631,14 +629,15 @@ def main() -> None:
         sample_note=sample_note(),
         fulldata_code=fulldata_code(),
         annex_table=annex_table(),
-        v_table=checks_table(RESULTS / "checks_phase2.csv"),
+        v_table=checks_table(RESULTS / "checks_phase2.csv", leave_out=V_LEAVE_OUT),
         w_table=checks_table(RESULTS / "checks_phase3.csv", leave_out=("X5",)),
         version_sentence=version_sentence(),
         data_showed=data_showed(),
         limits_list=limits_list(),
-        previous_release=TAG.lstrip("v"),
-        previous_minor=TAG.lstrip("v").rsplit(".", 1)[0],
-        seen_releases=" and ".join(t.lstrip("v") for t in SEEN),
+        rules_version=FIXED_IN,
+        simulator_versions=" and ".join(SIMULATOR_VERSIONS),
+        look=LOOK[len(SEEN)],
+        seen_releases=", ".join(t.lstrip("v") for t in SEEN[:-1]) + " and " + SEEN[-1].lstrip("v"),
         t5a_share=t5a_share(),
         sim_block=sim_block(),
         version_page_link=f"[version {VERSION_PAGE[0]} page]({{{{url_main:{VERSION_PAGE[1]}}}}})",

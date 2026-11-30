@@ -6,7 +6,7 @@ under five settings, which separate the two changes of version 0.3 that move a v
 
     v02        ``CapacityConfig().v0_2()``                     release 0.2.0
     v02_read   0.2 with ``rest_time = "reading"``             0.2 + the reading times
-    v03        ``CapacityConfig()``                            version 0.3 (quadratic terms + reading times)
+    v03        ``CapacityConfig().v0_3()``                     release 0.3.0 (quadratic terms + reading times)
     v03_start  0.3 with ``rest_time = "start"``                0.3 without the reading times
     v03_lin    0.3 with ``voltage_terms = "every_pair"``       0.3 without the quadratic terms
 
@@ -35,7 +35,7 @@ OUT = ROOT / "validation" / "results" / "diag_fade_band.csv"
 def settings() -> dict:
     from besslib.soh.config import CapacityConfig
 
-    c3 = CapacityConfig()
+    c3 = CapacityConfig().v0_3()  # release 0.3.0, the setting this diagnosis is about
     c2 = c3.v0_2()
     return {"v02": c2, "v02_read": dataclasses.replace(c2, rest_time="reading"), "v03": c3,
             "v03_start": dataclasses.replace(c3, rest_time="start"), "v03_lin": dataclasses.replace(c3, voltage_terms="every_pair")}

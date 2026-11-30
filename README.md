@@ -8,23 +8,23 @@ energy-management code, against a known truth. Checked on field data only on hom
 empty regularly. On mid-state-of-charge duty it refuses when the pack's voltage limits are given; without them it
 reads about half the true capacity (51.0 to 51.8 %, simulated packs).
 
-**Version 0.3.0, 26 November 2026.** It computes the Annex VII parameters; it does not certify them. It is not a
+**Version 0.4.0, 30 November 2026.** It computes the Annex VII parameters; it does not certify them. It is not a
 compliance certificate and not legal advice.
 
 Author: Islam Ghonaiem, ghonaiem@vgtai.com — questions on the method and its failures are welcome.
 
-![Capacity of system 05 in Ah from August 2016 to August 2022: a line with its 90 % band from September 2017, and the 4 field capacity tests as dots.](https://raw.githubusercontent.com/GhonAI/besslib/v0.3.0/docs/img/00_readme_05.png)
+![Capacity of system 05 in Ah from August 2016 to August 2022: a line with its 90 % band from September 2017, and the 4 field capacity tests as dots.](https://raw.githubusercontent.com/GhonAI/besslib/v0.4.0/docs/img/00_readme_05.png)
 
 *System 05 (LMO/NMC, 15 Ah nominal): the capacity from operating data, at the end of each month, with its 90 % band, against the 4 field capacity tests (dots). 2 of the 4 tests have an estimate at their date, and the band holds the test value in 2 of them. The first estimate is at the end of September 2017: the first year gives none (grey). Hollow dots: tests without an estimate. 17 month ends without data are left blank.*
 
 Checked on open field data: 21 home storage systems, 1,269 months, 60 field capacity tests.
-On the 14 held-out systems (not used to tune any threshold; seen at releases 0.1.0 and 0.2.0, so these numbers are a third look, not a blind test):
+On the 14 held-out systems (not used to tune any threshold; seen at releases 0.1.0, 0.2.0 and 0.3.0, so these numbers are a fourth look, not a blind test):
 
 - LMO/NMC and NMC, 28 tests: median error 2.62 points of nominal capacity, a test without an estimate counted as infinite (target ≤ 3): **passed**; over the 22 tests with an estimate, 1.61 points.
 - LFP, 10 tests: 5 have no estimate (2 in the first year, 3 with too few full-to-empty pairs) and the other 5 read a median 4.62 points high (target: median error ≤ 5 points, a test without an estimate counted as infinite): **failed**.
 - The 90 % band held the measured value in 32 % of 28 tests (target 80 %): **failed**. [Why →](https://github.com/GhonAI/besslib/blob/main/docs/limits.md)
 
-**Version 0.3** reads the capacity with two quadratic voltage terms and the rests' reading times, and refuses mid-range storage against documented voltage limits. On the 28 held-out LMO/NMC and NMC field tests: median error 1.54 → 1.61 points over the 22 with an estimate (0.2: 22); the band held 29 % → 32 %. The fade rate got worse: on the 4 held-out LFP systems the mean is -2.73 points/year against the paper's -2.0 (0.2: -1.84 on 5, passed; now failed), and the band held the synthetic fade in 27.0 % of 200 packs (0.2: 76.0 %; failed). [What changed →](https://github.com/GhonAI/besslib/blob/main/docs/06_version_0_3.md)
+**Version 0.4** adds the current sensor's gain error to the fade rate's 90 % band; no estimate moves. The band now holds the fade the rate reports, of the capacity between the rest voltages, in 87.5 % of 200 new synthetic packs (V6', passed), with a median half-width 0.75 times release 0.2.0's. Against the charge between the BMS stops it holds 35.5 % (V6, failed; 0.3: 27.0 %): the first known limit in another form. On the held-out field systems every capacity and fade rate is 0.3's (LFP: -2.73 points/year against the paper's -2.0, failed). [What changed →](https://github.com/GhonAI/besslib/blob/main/docs/07_version_0_4.md)
 
 **What the data showed.** On the 6 LMO/NMC systems the relaxed voltage of the empty rests fell by 50 to 157 mV per cell between the first and the last month end that has one: the systems were discharged to a lower voltage as they aged (cause not verified). The cause of the field misses is not verified; on simulated packs the drift does not carry them (below). [Data →](https://github.com/GhonAI/besslib/blob/main/docs/04_version_0_2.md#what-the-capacity-measures-and-what-the-checks-compare-it-with)
 
@@ -77,14 +77,14 @@ Output (the frame, as a table; resistance in ohm, efficiency and power capabilit
 Each band is a 90 % band from its field's method (fit scatter, sensor accuracy or both; see the method column below). On the 28 held-out LMO/NMC and NMC field tests the capacity band held 32 %, so a band is not the whole uncertainty. For A1, A3, A4 and A5, "events" is a count weighted by the 180-day memory, hence the decimals; for A2 and B2–B5 it counts days, for B4 discharges. A2 is relative to the first day of the resistance fit (2017-03-16), not to the system's installation (2014-11-21, in B1's details; B1 is not possible because the date of manufacture is missing).
 
 The sample is system 05, LMO/NMC, 15 Ah nominal, from August 2016 to September 2022: three reduced tables (one row per day, per current step and per rest candidate, not the raw samples), 6.8 MB in the package; the raw archive is 856 MB. The sample's data is CC BY 4.0, not BSD-3-Clause; its credit is in
-[`NOTICE.md`](https://github.com/GhonAI/besslib/blob/v0.3.0/src/besslib/data/sample_05/NOTICE.md) and in each file's metadata.
+[`NOTICE.md`](https://github.com/GhonAI/besslib/blob/v0.4.0/src/besslib/data/sample_05/NOTICE.md) and in each file's metadata.
 
 The quickstart runs without the capacity-test mask, as a user would. The published record of the same system leaves
-the test windows out ([Annex VII page](https://github.com/GhonAI/besslib/blob/v0.3.0/docs/03_annex_vii.md)); a test checks that the sample with that mask
+the test windows out ([Annex VII page](https://github.com/GhonAI/besslib/blob/v0.4.0/docs/03_annex_vii.md)); a test checks that the sample with that mask
 gives the published record exactly.
 
 **Your own data:** a pandas DataFrame in the frame format of
-[`besslib/frames.py`](https://github.com/GhonAI/besslib/blob/v0.3.0/src/besslib/frames.py) (columns, units, sign convention) and a `besslib.PackSpec`;
+[`besslib/frames.py`](https://github.com/GhonAI/besslib/blob/v0.4.0/src/besslib/frames.py) (columns, units, sign convention) and a `besslib.PackSpec`;
 then `besslib.soh.annex_vii(frame, spec)`. **The full field data** of one system, from the Zenodo archive:
 
 ```
@@ -118,14 +118,14 @@ filled in silently.
 
 Thresholds were tuned on 7 development systems and frozen. The results below come from the
 14 held-out systems and from synthetic packs with a known truth. The held-out systems were run once at the
-settings of releases 0.1.0 and 0.2.0 and once more at the settings of this version. The capacity plausibility
-rules and the power-capability rule of version 0.2 were found on them; the changes of this version were found on the
-pack simulator. What changed, with every check before and after: [version 0.3 page](https://github.com/GhonAI/besslib/blob/main/docs/06_version_0_3.md). A failed check is published as
+settings of releases 0.1.0, 0.2.0 and 0.3.0 and once more at the settings of this version. The capacity plausibility
+rules and the power-capability rule of version 0.2 were found on them; the changes of versions 0.3 and 0.4 were found on the
+pack simulator and on synthetic packs. What changed, with every check before and after: [version 0.4 page](https://github.com/GhonAI/besslib/blob/main/docs/07_version_0_4.md). A failed check is published as
 failed, with its reason.
 
-Configuration hashes: capacity `b30137b3f868`, record `d49cbfdcd5b6`. Every result file carries them.
+Configuration hashes: capacity `afc2e725349e`, record `d49cbfdcd5b6`. Every result file carries them.
 
-**Capacity** ([page](https://github.com/GhonAI/besslib/blob/v0.3.0/docs/02_capacity_validation.md); the reference tests: [page](https://github.com/GhonAI/besslib/blob/v0.3.0/docs/01_reference.md))
+**Capacity** ([page](https://github.com/GhonAI/besslib/blob/v0.4.0/docs/02_capacity_validation.md); the reference tests: [page](https://github.com/GhonAI/besslib/blob/v0.4.0/docs/01_reference.md))
 
 | Check | Scope | Value | Pass if | Result |
 |---|---|---|---|---|
@@ -141,11 +141,12 @@ Configuration hashes: capacity `b30137b3f868`, record `d49cbfdcd5b6`. Every resu
 | V5 info | all NMC (6 systems) | mean fade -1.13 points/year | information | – |
 | V5 | held-out LFP (4 systems) | mean fade -2.73 points/year; paper -2.0; without one system -3.18 to -2.09 | within +-0.5 | failed |
 | V5 info | all LFP (7 systems) | mean fade -1.48 points/year | information | – |
-| V6 | 200 synthetic packs | band held the true usable fade (-1.88) in 27.0% | 85-95 % | failed |
+| V6 | 200 synthetic packs | band held the true usable fade (-1.88) in 35.5% | 85-95 % | failed |
+| V6' | 200 new synthetic packs (seeds 3000-3199) | band held each pack's rest-voltage fade in 87.5%; mean error +0.0005, limit ±0.0018 | 85-95 % and mean error within 2 sd/√n | passed |
 | V7 | core against batch path, 90 daily estimates (months of tests 01/1, 07/1, 17/2) | max relative difference 2.0e-13 | <= 1e-6 | passed |
 | V8 | 21 systems | one command per system: python validation/run_capacity.py &lt;id> | all 21 rebuilt with one hash | passed |
 
-**The other Annex VII fields** ([page](https://github.com/GhonAI/besslib/blob/v0.3.0/docs/03_annex_vii.md))
+**The other Annex VII fields** ([page](https://github.com/GhonAI/besslib/blob/v0.4.0/docs/03_annex_vii.md))
 
 | Check | Scope | Value | Pass if | Result |
 |---|---|---|---|---|
@@ -177,8 +178,7 @@ Configuration hashes: capacity `b30137b3f868`, record `d49cbfdcd5b6`. Every resu
 2. **Apparent charge loss (A4) is biased on synthetic packs.** The band held the true drain in 182 of 200 packs (91 %). The estimate is off by -0.08 mA on average (standard deviation 0.17 mA) on a true drain of 50 mA, just outside ±0.02 (2 sd/√200): a small bias remains. Version 0.3's rule for W7 (85-95 % and mean error within 2 sd / sqrt(n) of zero): fail.
 3. **Storage at a middle state of charge gets a wrong capacity without the pack's voltage limits.** Do not use the capacity (A1) on storage that works at a middle state of charge unless the pack's documented voltage limits are given (`PackSpec.voltage_max_v`, `voltage_min_v`). With them, version 0.3 refuses: on simulated packs cycled daily between 25 and 75 % and never charged full, 200 of 200 packs with 0 estimated month ends and every reason 'not possible from this data', for NMC, LFP and the string. Without them it still takes the edges of the daily window for full and empty and reports a median 51.8 % (NMC), 51.0 % (LFP), 51.0 % (the string) of the true capacity, with the status `estimated` and the label "full and empty are the ends of the observed window; not checked against voltage limits".
 4. **Apparent charge loss (A4) trails a new leak.** On simulated packs with a cell leak the A4 band holds the true apparent charge loss at 3424 of 3549 (96.5%) month ends without a leak, 1869 of 3574 (52.3%) at 5 mA and 1033 of 3590 (28.8%) at 15 mA, before the onset and from 180 days after it. Version 0.3's band is narrower; the estimate weighs its history with a 180-day memory, so after a new leak it trails the change and the band no longer covers it.
-5. **The fade rate's band is too narrow on synthetic packs.** On 200 synthetic packs the band of the fade rate held the true usable fade (-1.88) in 27.0% (rule 85-95 %: fail). The reading times move the rate's bias, the quadratic terms narrow its band; together the band is too narrow for the bias.
-6. Already published on the pages: the method needs regular full cycles; the first year of a record gives no capacity estimate; apparent charge loss is an upper bound for self-discharge; efficiency is DC at the battery terminals; resistance is a short-pulse value, not the impedance-spectroscopy one.
+5. Already published on the pages: the method needs regular full cycles; the first year of a record gives no capacity estimate; apparent charge loss is an upper bound for self-discharge; efficiency is DC at the battery terminals; resistance is a short-pulse value, not the impedance-spectroscopy one.
 
 Fixed in version 0.2, by the same rules: capacity at or below zero, power capability without resistance ([limits](https://github.com/GhonAI/besslib/blob/main/docs/limits.md)).
 
@@ -199,7 +199,7 @@ The scripts download the archives one at a time and delete them after reducing.
 
 ## Cite
 
-Use GitHub's "Cite this repository" ([`CITATION.cff`](https://github.com/GhonAI/besslib/blob/v0.3.0/CITATION.cff)), and cite the data.
+Use GitHub's "Cite this repository" ([`CITATION.cff`](https://github.com/GhonAI/besslib/blob/v0.4.0/CITATION.cff)), and cite the data.
 
 ## Data and credit
 
@@ -213,4 +213,4 @@ Islam Ghonaiem, ghonaiem@vgtai.com. Issues: [GitHub](https://github.com/GhonAI/b
 
 ## Licence
 
-Code: BSD-3-Clause, see [`LICENSE`](https://github.com/GhonAI/besslib/blob/v0.3.0/LICENSE). The shipped sample: CC BY 4.0 (see above). The SunSpec model files in `besslib.sim.bus` are Apache-2.0.
+Code: BSD-3-Clause, see [`LICENSE`](https://github.com/GhonAI/besslib/blob/v0.4.0/LICENSE). The shipped sample: CC BY 4.0 (see above). The SunSpec model files in `besslib.sim.bus` are Apache-2.0.

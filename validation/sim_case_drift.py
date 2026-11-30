@@ -200,8 +200,9 @@ def rounded(row: dict) -> dict:
     return {k: float(f"{v:.6g}") if isinstance(v, float) else v for k, v in row.items()}
 
 
-def run_pack(setting: str, seed: int, series: dict | None = None) -> list[dict]:
-    """The rows of one pack. With ``series`` (a dict) it also receives the pack's month ends and tests, for a figure."""
+def run_pack(setting: str, seed: int, series: dict | None = None, config: CapacityConfig | None = None) -> list[dict]:
+    """The rows of one pack. With ``series`` (a dict) it also receives the pack's month ends and tests, for a figure.
+    ``config``: the capacity settings (default today's)."""
     cfg = SETTINGS[setting]
     frames = {}
 
@@ -227,7 +228,7 @@ def run_pack(setting: str, seed: int, series: dict | None = None) -> list[dict]:
         ok = m.onset is not None and m.end is not None
         masks.append((m.onset - day, m.end + day) if ok else (at - day, at + pd.Timedelta(hours=12) + day))
 
-    config = CapacityConfig()
+    config = CapacityConfig() if config is None else config
     rests = operating_rests(reduced.rests, spec, config, mask=masks)
     pairs = rest_pairs(rest_chain(rests, spec, config, mask=masks), config)
     ready = levels_from(rests, config)

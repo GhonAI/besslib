@@ -1,6 +1,6 @@
 # Version 0.3: what changed, and what it does on the same data
 
-Written by `validation/make_v03_doc.py` from `validation/results/` and from the files of release 0.2.0 (`git show v0.2.0:<path>`). No number on this page is typed by hand.
+Written by `validation/make_v03_doc.py` from the files of releases 0.3.0 and 0.2.0 (`git show v0.3.0:<path>`, `git show v0.2.0:<path>`) and from `validation/results/`. No number on this page is typed by hand.
 
 ## A third look, not a blind test
 
@@ -102,7 +102,7 @@ The other Annex VII fields ([page](03_annex_vii.md)):
 
 ## Why V6 fell
 
-Check V6 judges the fade rate's band on 200 synthetic packs against the true usable fade (-1.875 points per year). It fell from 76.0% to 27.0%. The same packs under five settings (`validation/diag_fade_band.py`) separate the two changes: the reading times double the bias (-0.013 → -0.024 points per year), and the quadratic terms narrow the band (median half-width 0.026 → 0.017). Each alone leaves 59.5% (the reading times) and 60.5% (the quadratic terms); together 27.0%. The bias is 1.3% of the true fade. Not fixed in 0.3; no pass rule moved.
+Check V6 judges the fade rate's band on 200 synthetic packs against the true usable fade (-1.875 points per year). It fell from 76.0% to 27.0%. The same packs under five settings (`validation/diag_fade_band.py`) separate the two changes: the reading times move the mean error against the usable fade from -0.013 to -0.024 points per year, but against the fade the rate reports, of the capacity between the rest voltages, they remove a bias (+0.011 to -0.001; `validation/diag_fade_truth.py`); the quadratic terms narrow the band (median half-width 0.026 → 0.017). Each alone leaves 59.5% (the reading times) and 60.5% (the quadratic terms); together 27.0%. The mean error against the usable fade is 1.3% of it. Not fixed in 0.3; no pass rule moved. Version 0.4 adds the band's missing term, the current sensor's gain, and a check of the quantity the rate reports (V6'): [version 0.4 page](07_version_0_4.md).
 
 | Settings | Band holds the true fade | Median half-width, points/year | Mean error, points/year |
 |---|---|---|---|

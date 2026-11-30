@@ -1,16 +1,20 @@
 check,scope,value,pass_if,result,config_hash
-V2,held-out LMO/NMC and NMC,median |error| 2.62 points (22/28 estimated),<= 3 points,pass,b30137b3f868
-V2 info,"same, without 03/3 and 08/1",median |error| 2.98 points (26 tests),information,,b30137b3f868
-V3,held-out LFP,median |error| inf points; median error +4.62 (5/10 estimated),"<= 5 points, bias shown",fail,b30137b3f868
-V4,held-out LMO/NMC and NMC,band held the test in 32% of 28,>= 80 %,fail,b30137b3f868
-V4 info,held-out LFP,band held the test in 10% of 10,information,,b30137b3f868
-V4 info,"same as V4, without 03/3 and 08/1",band held the test in 31% of 26,information,,b30137b3f868
-V5,held-out LMO/NMC (4 systems),mean fade -3.44 points/year; paper -3.1; without one system -3.51 to -3.39,within +-0.5,pass,b30137b3f868
-V5 info,all LMO/NMC (6 systems),mean fade -3.36 points/year,information,,b30137b3f868
-V5,held-out NMC (4 systems),mean fade -1.15 points/year; paper -1.9; without one system -1.74 to -0.86,within +-0.5,fail,b30137b3f868
-V5 info,all NMC (6 systems),mean fade -1.13 points/year,information,,b30137b3f868
-V5,held-out LFP (4 systems),mean fade -2.73 points/year; paper -2.0; without one system -3.18 to -2.09,within +-0.5,fail,b30137b3f868
-V5 info,all LFP (7 systems),mean fade -1.48 points/year,information,,b30137b3f868
-V6,200 synthetic packs,band held the true usable fade (-1.88) in 27.0%,85-95 %,fail,b30137b3f868
-V7,"core against batch path, 90 daily estimates (months of tests 01/1, 07/1, 17/2)",max relative difference 2.0e-13,<= 1e-6,pass,b30137b3f868
-V8,21 systems,one command per system: python validation/run_capacity.py <id>,all 21 rebuilt with one hash,pass,b30137b3f868
+V2,held-out LMO/NMC and NMC,median |error| 2.62 points (22/28 estimated),<= 3 points,pass,afc2e725349e
+V2 info,"same, without 03/3 and 08/1",median |error| 2.98 points (26 tests),information,,afc2e725349e
+V3,held-out LFP,median |error| inf points; median error +4.62 (5/10 estimated),"<= 5 points, bias shown",fail,afc2e725349e
+V4,held-out LMO/NMC and NMC,band held the test in 32% of 28,>= 80 %,fail,afc2e725349e
+V4 info,held-out LFP,band held the test in 10% of 10,information,,afc2e725349e
+V4 info,"same as V4, without 03/3 and 08/1",band held the test in 31% of 26,information,,afc2e725349e
+V5,held-out LMO/NMC (4 systems),mean fade -3.44 points/year; paper -3.1; without one system -3.51 to -3.39,within +-0.5,pass,afc2e725349e
+V5 info,all LMO/NMC (6 systems),mean fade -3.36 points/year,information,,afc2e725349e
+V5,held-out NMC (4 systems),mean fade -1.15 points/year; paper -1.9; without one system -1.74 to -0.86,within +-0.5,fail,afc2e725349e
+V5 info,all NMC (6 systems),mean fade -1.13 points/year,information,,afc2e725349e
+V5,held-out LFP (4 systems),mean fade -2.73 points/year; paper -2.0; without one system -3.18 to -2.09,within +-0.5,fail,afc2e725349e
+V5 info,all LFP (7 systems),mean fade -1.48 points/year,information,,afc2e725349e
+V6,200 synthetic packs,band held the true usable fade (-1.88) in 35.5%,85-95 %,fail,afc2e725349e
+V6',"200 synthetic packs, seeds 3000-3199","band held each pack's rest-voltage fade in 175 of 200 (87.5%); mean error +0.0005 points/year, limit +-0.0018 (200 packs with an estimate)",85-95 % and mean error within 2 sd / sqrt(n),pass,afc2e725349e
+W-fade,"200 synthetic packs, seeds 3000-3199","median half-width 0.0190 points/year, 0.75 x release 0.2.0's 0.0252 (seeds 1-200)",median half-width <= 1.0 x release 0.2.0's,pass,afc2e725349e
+V6' info,"200 synthetic packs, seeds 1-200 (where the fade band was built; information)","band held each pack's rest-voltage fade in 174 of 200 (87.0%); mean error +0.0001 points/year, limit +-0.0017 (200 packs with an estimate)",information,,afc2e725349e
+W-fade info,"200 synthetic packs, seeds 1-200 (where the fade band was built; information)","median half-width 0.0190 points/year, 0.75 x release 0.2.0's 0.0252 (seeds 1-200)",information,,afc2e725349e
+V7,"core against batch path, 90 daily estimates (months of tests 01/1, 07/1, 17/2)",max relative difference 2.0e-13,<= 1e-6,pass,afc2e725349e
+V8,21 systems,one command per system: python validation/run_capacity.py <id>,all 21 rebuilt with one hash,pass,afc2e725349e
