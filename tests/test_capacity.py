@@ -102,6 +102,42 @@ def test_not_possible_in_the_level_warm_up(candidates):
     assert alone["capacity_ah"].iloc[1] == pytest.approx(est["capacity_ah"].iloc[1], rel=1e-12)
 
 
+def test_fade_band_carries_the_gain_term(pairs):
+    """Version 0.4: the rate is release 0.3.0's; its band adds the current sensor's gain error (a / sqrt(3), JCGM
+    100:2008 4.3.7) times the rate, in quadrature with the normal quantile, as the capacity's band does."""
+    new = fade_rate(pairs, SPEC, n_boot=0)
+    old = fade_rate(pairs, SPEC, CapacityConfig().v0_3(), n_boot=0)
+    assert new["status"] == old["status"] == "estimated"
+    for key in ("rate_points_per_year", "capacity_start_ah", "offset_current_a", "dof", "birge", "rho"):
+        assert new[key] == old[key], key
+    r = new["rate_points_per_year"]
+    z = 1.6448536269514722
+    gain = CapacityConfig().gain_error / np.sqrt(3.0)
+    for unit, scale in (("year", 1.0), ("100_efc", new["rate_points_per_100_efc"] / r)):
+        low, high = f"rate_points_per_{unit}_low", f"rate_points_per_{unit}_high"
+        half_old, half_new = (old[high] - old[low]) / 2.0, (new[high] - new[low]) / 2.0
+        assert half_new == pytest.approx(np.hypot(half_old, z * gain * r * scale), rel=1e-9)
+        assert (new[high] + new[low]) / 2.0 == pytest.approx((old[high] + old[low]) / 2.0, rel=1e-12)
+    assert half_new > half_old
+    # without the rectangular reading the half-width a itself enters, as the capacity's band of release 0.1.0
+    plain = fade_rate(pairs, SPEC, CapacityConfig(gain_rectangular=False), n_boot=0)
+    half_plain = (plain["rate_points_per_year_high"] - plain["rate_points_per_year_low"]) / 2.0
+    half_old = (old["rate_points_per_year_high"] - old["rate_points_per_year_low"]) / 2.0
+    assert half_plain == pytest.approx(np.hypot(half_old, z * CapacityConfig().gain_error * r), rel=1e-9)
+
+
+def test_the_fade_gain_term_leaves_the_capacity_alone(candidates):
+    """Checks R, T6a and W read the capacity: with or without the fade band's gain term it is the same, band and status."""
+    config = CapacityConfig(level_window_days=90.0, level_warmup_days=0.0)
+    rests = classify_rests(candidates, SPEC, config)
+    pairs = rest_pairs(rest_chain(rests, SPEC, config), config)
+    at = pd.date_range(rests["start"].iloc[0], rests["start"].iloc[-1], freq="ME")
+    new, old = (estimate_capacity(None, SPEC, rests=rests, pairs=pairs, config=c, at=at)
+                for c in (config, config.with_(fade_gain_term=False)))
+    assert (new["status"] == "estimated").sum() > 3
+    pd.testing.assert_frame_equal(new, old)
+
+
 def test_fade_rate_needs_a_span(pairs):
     short = pairs[pairs["t_end"] < pairs["t_end"].iloc[0] + pd.Timedelta(days=200)]
     out = fade_rate(short, SPEC, n_boot=0)
@@ -317,14 +353,23 @@ def test_the_time_of_a_pair_is_between_the_readings(candidates):
 
 
 def test_settings_keep_their_release_hashes():
-    assert config_hash(CapacityConfig()) == "b30137b3f868"  # version 0.3, frozen before its held-out run
+    assert config_hash(CapacityConfig()) == "afc2e725349e"  # version 0.4, frozen before its run on new seeds
+    assert config_hash(CapacityConfig().v0_3()) == "b30137b3f868"  # release 0.3.0
     assert CapacityConfig().quad_min_rests == 2.0  # the gate as tuned (tune_quadratic.py)
     assert config_hash(CapacityConfig().v0_2()) == "b3959941c19b"
     assert config_hash(CapacityConfig().v0_1()) == "109e9eb1efa5"
     # the release settings do not depend on the order they are asked in
     assert config_hash(CapacityConfig().v0_1().v0_2()) == "b3959941c19b"
+    assert config_hash(CapacityConfig().v0_1().v0_3()) == config_hash(CapacityConfig().v0_2().v0_3()) == "b30137b3f868"
+    assert config_hash(CapacityConfig().v0_3().v0_2()) == "b3959941c19b"
+    assert config_hash(CapacityConfig().v0_3().v0_1()) == "109e9eb1efa5"
     assert config_hash(RecordConfig().v0_1().v0_2()) == config_hash(RecordConfig()) == "d49cbfdcd5b6"
-    assert len({config_hash(c) for c in (CapacityConfig(), CapacityConfig().v0_2(), CapacityConfig().v0_1())}) == 3
+    assert config_hash(RecordConfig().v0_1().v0_3()) == config_hash(RecordConfig().v0_3()) == "d49cbfdcd5b6"
+    every = (CapacityConfig(), CapacityConfig().v0_3(), CapacityConfig().v0_2(), CapacityConfig().v0_1())
+    assert len({config_hash(c) for c in every}) == 4
+    assert [c.fade_gain_term for c in every] == [True, False, False, False]
+    # the 0.4 setting moves the hash, and only it separates 0.4 from release 0.3.0
+    assert config_hash(CapacityConfig().v0_3().with_(fade_gain_term=True)) == config_hash(CapacityConfig())
     # every 0.3 setting moves the hash
     base = CapacityConfig().v0_2()
     for change in (dict(voltage_terms="every_pair_quadratic"), dict(rest_time="reading"), dict(quad_min_rests=5.0),

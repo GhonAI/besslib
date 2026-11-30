@@ -9,6 +9,8 @@ Rules fixed before the held-out run:
 * V5 compares the mean fade rate of the held-out systems of each chemistry with the
   paper's (3.1, 1.9 and 2.0 points per year of decrease for LMO/NMC, NMC and LFP); all 21
   systems are an information line.
+* V6 (seeds 1-200), V6' and W-fade (version 0.4; judged on seeds 3000-3199, information
+  on seeds 1-200) are read from the synthetic packs' files of ``synthetic_coverage.py``.
 * V7 runs the step-by-step core against the batch path at every day of three
   development test months: for systems 01, 07 and 17 (one of each chemistry), the month
   of the first test with an estimate. Only the estimate's status chooses the month; no
@@ -91,6 +93,50 @@ def v7(config: CapacityConfig) -> dict:
     return {"max_relative_difference": worst, "n_estimates": n, "months_of": months}
 
 
+def synthetic_rows(digest: str) -> list[tuple]:
+    """V6 on seeds 1-200; V6' and W-fade, judged on seeds 3000-3199 and information on seeds 1-200."""
+    import synthetic_coverage as sc
+
+    tables = {}
+    for seeds in (sc.V6_SEEDS, sc.V6_PRIME_SEEDS):
+        path = sc.result_file(*seeds)
+        if path.exists():
+            t = pd.read_csv(path, dtype={"config_hash": str})
+            if set(t["config_hash"]) != {digest}:
+                raise SystemExit(f"{path.name} holds results of {sorted(set(t['config_hash']))}, not of {digest}: rerun synthetic_coverage.py")
+            tables[seeds] = t
+    rows = []
+    v6_rule, w_rule = "85-95 % and mean error within 2 sd / sqrt(n)", f"median half-width <= {sc.W_FADE_FACTOR:.1f} x release 0.2.0's"
+
+    def fade_pair(t: pd.DataFrame, judged: bool) -> list[tuple]:
+        v, w = sc.v6_prime(t), sc.w_fade(t)
+        scope = f"{len(t)} synthetic packs, seeds {int(t['seed'].min())}-{int(t['seed'].max())}"
+        scope += "" if judged else " (where the fade band was built; information)"
+        return [
+            ("V6'" if judged else "V6' info", scope,
+             f"band held each pack's rest-voltage fade in {v['held']} of {v['n']} ({v['share']:.1%}); mean error "
+             f"{v['mean_error']:+.4f} points/year, limit +-{v['limit']:.4f} ({v['n_estimated']} packs with an estimate)",
+             v6_rule if judged else "information", v["passed"] if judged else None),
+            ("W-fade" if judged else "W-fade info", scope,
+             f"median half-width {w['median_half']:.4f} points/year, {w['ratio']:.2f} x release 0.2.0's {w['v02_median_half']:.4f}",
+             w_rule if judged else "information", w["passed"] if judged else None),
+        ]
+
+    if sc.V6_SEEDS in tables:
+        synth = tables[sc.V6_SEEDS]
+        share = synth["held"].mean()
+        rows.append(("V6", f"{len(synth)} synthetic packs", f"band held the true usable fade ({synth['truth_points_per_year'].iloc[0]:.2f}) in {share:.1%}", "85-95 %", bool(0.85 <= share <= 0.95)))
+    if sc.V6_PRIME_SEEDS in tables:
+        rows += fade_pair(tables[sc.V6_PRIME_SEEDS], judged=True)
+    else:
+        seeds = f"seeds {sc.V6_PRIME_SEEDS[0]}-{sc.V6_PRIME_SEEDS[1]}"
+        rows += [("V6'", f"200 synthetic packs, {seeds}", f"no results yet ({seeds} not run)", v6_rule, NOT_RUN),
+                 ("W-fade", f"200 synthetic packs, {seeds}", f"no results yet ({seeds} not run)", w_rule, NOT_RUN)]
+    if sc.V6_SEEDS in tables:
+        rows += fade_pair(tables[sc.V6_SEEDS], judged=False)
+    return rows
+
+
 def main() -> None:
     config = CapacityConfig()
     digest = config_hash(config)
@@ -126,11 +172,7 @@ def main() -> None:
             value += f"; without one system {min(loo):+.2f} to {max(loo):+.2f}"
         rows.append(("V5", f"held-out {chem} ({len(mine)} systems)", value, "within +-0.5", bool(abs(mean - paper) <= 0.5) if len(mine) else NOT_RUN))
         rows.append(("V5 info", f"all {chem} ({len(every)} systems)", f"mean fade {every.mean():+.2f} points/year" if len(every) else "no results yet (0 systems)", "information", None))
-    synth_path = RESULTS / "synthetic_coverage.csv"
-    if synth_path.exists():
-        synth = pd.read_csv(synth_path)
-        share = synth["held"].mean()
-        rows.append(("V6", f"{len(synth)} synthetic packs", f"band held the true usable fade ({synth['truth_points_per_year'].iloc[0]:.2f}) in {share:.1%}", "85-95 %", bool(0.85 <= share <= 0.95)))
+    rows += synthetic_rows(digest)
     v = v7(config)
     rows.append(("V7", f"core against batch path, {v['n_estimates']} daily estimates (months of tests {', '.join(v['months_of'])})", f"max relative difference {v['max_relative_difference']:.1e}", "<= 1e-6", v["max_relative_difference"] <= 1e-6))
     complete = len(summaries) == 21 and set(summaries["config_hash"]) == {digest}

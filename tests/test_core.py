@@ -384,7 +384,8 @@ def as_pairs(inputs: pd.DataFrame) -> pd.DataFrame:
 
 def new_state(setting, c_weight=100.0, t0=0.0):
     if setting["fit"] == "fade":
-        return _core.fade_state(c_weight, t0, setting["voltage"], setting["band"], setting["plausibility"])
+        return _core.fade_state(c_weight, t0, setting["voltage"], setting["band"], setting["plausibility"],
+                                int(setting.get("gain_term", 0)))
     return _core.capacity_state(c_weight, setting["tau_days"], setting["trend"], setting["voltage"], setting["band"],
                                 setting["plausibility"])
 
@@ -883,7 +884,7 @@ if __name__ == "__main__" and "--write-v02-vectors" in sys.argv:
 
 # --- version 0.3: quadratic voltage terms ---------------------------------------------------
 
-V03 = CapacityConfig()  # the version 0.3 settings
+V03 = CapacityConfig().v0_3()  # the version 0.3 settings
 
 
 def curved_chain(seed=41, n=500, curve_f=-60.0, curve_e=25.0, sigma_f=0.04, sigma_e=0.02, noise=0.0, fade=-3.0, **kw):
@@ -1125,6 +1126,145 @@ if __name__ == "__main__" and "--write-v03-vectors" in sys.argv:
     write_v03_vectors()
     print(f"wrote the 0.3 capacity vectors to {VECTORS}")
     print("32-bit: value, width, statuses differing, rows", v03_float32_errors())
+
+
+# --- version 0.4: the gain term in the fade rate's band -----------------------------------------
+
+V04 = CapacityConfig()  # the version 0.4 settings
+GAIN_SD = V04.gain_error / math.sqrt(3.0)  # what the batch path passes to solve (gain_rectangular)
+
+
+def test_v04_only_the_fade_fit_takes_the_gain_term_as_a_setting():
+    assert _core.capacity_state(100.0, 30.0, 1, 2, 2, 1).gain == 1  # the capacity's band carries it in every release
+    assert _core.fade_state(100.0, 0.0, 2, 2, 1).gain == 0  # releases 0.1.0 to 0.3.0
+    assert _core.fade_state(100.0, 0.0, 2, 2, 1, 1).gain == 1  # version 0.4
+
+
+def test_v04_gain_term_widens_only_the_fade_band():
+    rows = curved_chain(seed=43, n=900, noise=0.5, breaks=(300,))
+    at = float(rows["t_days"].iloc[-1])
+    est = {}
+    for term in (0, 1):
+        state = _core.fade_state(100.0, float(rows["t_days"].iloc[0]), 2, 2, 0, term)
+        feed_v02(state, rows)
+        est[term] = _core.solve(state, at, Z90, GAIN_SD, 3.0, 2.0, 1.0)
+    off, on = est[0], est[1]
+    assert off.status == on.status == _core.OK
+    assert on.theta == off.theta and on.sigma == off.sigma and on.dof == off.dof and on.terms == off.terms
+    r, s = on.theta[_core.I_RATE], on.sigma[_core.I_RATE]
+    k = _core.t_quantile(Z90, on.dof)
+    assert off.high - r == pytest.approx(k * s, rel=1e-12) and r - off.low == pytest.approx(k * s, rel=1e-12)
+    half = math.sqrt(k * k * s * s + (Z90 * GAIN_SD * r) ** 2)
+    assert on.high - r == pytest.approx(half, rel=1e-12) and r - on.low == pytest.approx(half, rel=1e-12)
+    assert half - k * s > 1e-3 * k * s  # the term is not lost in rounding on these inputs
+    # with no gain error the term is zero and the band is release 0.3.0's
+    state = _core.fade_state(100.0, float(rows["t_days"].iloc[0]), 2, 2, 0, 1)
+    feed_v02(state, rows)
+    zero = _core.solve(state, at, Z90, 0.0, 3.0, 2.0, 1.0)
+    assert (zero.low, zero.high) == (off.low, off.high)
+
+
+_SETTINGS_V04 = _SETTINGS_V03 + ("gain_term", "gain_error")
+
+
+def _v04_vector_inputs():
+    """The 0.3 vectors' inputs and queries, every fit with the gain term and the gain the batch path passes, and the
+    fade fit once more without the term (release 0.3.0's band, at the same gain). The fade fit is also asked at four
+    more times late in the record, where its span is long enough for a rate."""
+    inputs, queries = _v03_vector_inputs()
+    fade = queries[queries["fit"] == "fade"]
+    late = inputs["t_days"].iloc[[540, 560, 580, 595]].to_numpy() + 0.25
+    extra = pd.concat([fade.iloc[:1].assign(t_days=t) for t in late], ignore_index=True)
+    queries = pd.concat([queries, extra], ignore_index=True).sort_values(
+        ["fit", "tau_days", "trend", "min_quad", "t_days"], kind="stable", ignore_index=True)
+    on = queries.assign(gain_term=1, gain_error=GAIN_SD)
+    off = queries[queries["fit"] == "fade"].assign(gain_term=0, gain_error=GAIN_SD)
+    both = pd.concat([on, off], ignore_index=True)
+    return inputs, both[["chain", "c_weight", *_SETTINGS_V04, "t_days"]]
+
+
+def _v04_vector_outputs(inputs: pd.DataFrame, queries: pd.DataFrame, rounder=None) -> pd.DataFrame:
+    rows = []
+    for key, group in queries.groupby(["chain", "c_weight", *_SETTINGS_V04], sort=False):
+        setting = dict(zip(("chain", "c_weight") + _SETTINGS_V04, key))
+        state = new_state(setting, c_weight=setting["c_weight"], t0=float(inputs["t_days"].iloc[0]))
+        k = 0
+        for at in group["t_days"]:
+            while k < len(inputs) and inputs["t_days"].iloc[k] <= at:
+                feed_v02(state, inputs.iloc[k:k + 1], rounder)
+                k += 1
+            e = _core.solve(state, float(at), Z90, float(setting["gain_error"]), 3.0, 2.0, 1.0,
+                            float(setting["min_cross_trend"]), float(setting["min_quad"]))
+            row = dict(setting, t_days=at, status=e.status, low=e.low, high=e.high, chi2=e.chi2, dof=e.dof,
+                       birge=e.birge, rho=e.rho, m=e.m, m_cross=e.m_cross, m_same=e.m_same, terms=e.terms, p=e.p,
+                       u_full=e.u_full, u_empty=e.u_empty, dof_beta=e.dof_beta)
+            for i in range(_core.P_MAX):
+                row[f"theta{i}"] = e.theta[i]
+                row[f"sigma{i}"] = e.sigma[i]
+            rows.append(row)
+    return pd.DataFrame(rows)[["chain", "c_weight", *_SETTINGS_V04, "t_days", *_OUT_V03]]
+
+
+def write_v04_vectors() -> None:
+    inputs, queries = _v04_vector_inputs()
+    inputs.to_csv(VECTORS / "capacity_core_v04_pairs.csv", index=False, float_format="%.17g")
+    _v04_vector_outputs(inputs, queries).to_csv(VECTORS / "capacity_core_v04_expected.csv", index=False, float_format="%.17g")
+
+
+def test_saved_v04_vectors():
+    inputs = _read_vectors(VECTORS / "capacity_core_v04_pairs.csv")
+    expected = _read_vectors(VECTORS / "capacity_core_v04_expected.csv")
+    got = _v04_vector_outputs(inputs, expected[["chain", "c_weight", *_SETTINGS_V04, "t_days"]])
+    for col in ("status", "terms", "p"):
+        assert (got[col].to_numpy() == expected[col].to_numpy()).all(), col
+    for col in _OUT_V03:
+        if col not in ("status", "terms", "p"):
+            np.testing.assert_allclose(got[col].to_numpy(float), expected[col].to_numpy(float), rtol=1e-9, atol=1e-9, equal_nan=True)
+    ok = expected[expected["status"] == _core.OK]
+    assert set(ok["fit"]) == {"capacity", "fade"}
+    fade = ok[ok["fit"] == "fade"]
+    on, off = fade[fade["gain_term"] == 1].reset_index(), fade[fade["gain_term"] == 0].reset_index()
+    assert len(on) == len(off) > 0 and (on["theta2"] == off["theta2"]).all()
+    assert ((on["high"] - on["low"]) > (off["high"] - off["low"])).all()
+    # the capacity fit and the fade fit without the term are the 0.3 core's, at this gain
+    v03 = _read_vectors(VECTORS / "capacity_core_v03_pairs.csv")
+    assert v03.equals(inputs)
+
+
+def v04_float32_errors() -> dict:
+    """As ``v03_float32_errors``, over the 0.4 vectors: the fade fit's rows with the gain term apart."""
+    inputs, queries = _v04_vector_inputs()
+    e64 = _v04_vector_outputs(inputs, queries)
+    e32 = _v04_vector_outputs(inputs, queries, rounder=_to_f32)
+    out = {"status_diff": int((e64["status"] != e32["status"]).sum())}
+    for name, fit, term, main in (("capacity", "capacity", 1, "theta0"), ("fade", "fade", 1, "theta2"),
+                                  ("fade without the term", "fade", 0, "theta2")):
+        ok = ((e64["status"] == _core.OK) & (e32["status"] == _core.OK) & (e64["fit"] == fit)
+              & (e64["gain_term"] == term)).to_numpy()
+        v64, v32 = e64[main].to_numpy(float)[ok], e32[main].to_numpy(float)[ok]
+        w64 = (e64["high"] - e64["low"]).to_numpy(float)[ok]
+        w32 = (e32["high"] - e32["low"]).to_numpy(float)[ok]
+        out[name] = (float(np.max(np.abs(v32 - v64) / np.abs(v64))), float(np.max(np.abs(w32 - w64) / np.abs(w64))), int(ok.sum()))
+    return out
+
+
+def test_float32_state_v04():
+    """The capacity is held to 0.2's bound; the fade rate's errors are reported, as for 0.3."""
+    got = v04_float32_errors()
+    assert got["status_diff"] == 0
+    value_err, width_err, n = got["capacity"]
+    assert n > 0 and value_err < 1e-4 and width_err < 1e-2
+    for name in ("fade", "fade without the term"):
+        fade_value, fade_width, n_fade = got[name]
+        assert n_fade > 0 and np.isfinite(fade_value) and np.isfinite(fade_width)
+        print(f"32-bit, 0.4 vectors, {name}: rate {fade_value:.2g} (width {fade_width:.2g}, {n_fade} rows)")
+    print(f"32-bit, 0.4 vectors: capacity {value_err:.2g} (width {width_err:.2g}, {n} rows)")
+
+
+if __name__ == "__main__" and "--write-v04-vectors" in sys.argv:
+    write_v04_vectors()
+    print(f"wrote the 0.4 capacity vectors to {VECTORS}")
+    print("32-bit: value, width, statuses differing, rows", v04_float32_errors())
 
 
 # --- the through-origin ratio fit --------------------------------------------------------

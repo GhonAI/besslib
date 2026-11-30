@@ -46,9 +46,14 @@ from tune_capacity import DEVELOPMENT
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "data" / "f1"
 #: The hashes the releases printed (their result files carry them).
-HASHES = {"v0.1.0": ("109e9eb1efa5", "c2f7f545cebb"), "v0.2.0": ("b3959941c19b", "d49cbfdcd5b6")}
+HASHES = {"v0.1.0": ("109e9eb1efa5", "c2f7f545cebb"), "v0.2.0": ("b3959941c19b", "d49cbfdcd5b6"),
+          "v0.3.0": ("b30137b3f868", "d49cbfdcd5b6")}
 VECTORS = {"v0.1.0": check_v02.VECTORS,
            "v0.2.0": check_v02.VECTORS + ("capacity_core_v02_expected.csv", "capacity_core_v02_pairs.csv")}
+#: Each release's settings, from today's (``config.py``): capacity, record.
+SETTINGS = {"v0.1.0": lambda: (CapacityConfig().v0_1(), RecordConfig().v0_1()),
+            "v0.2.0": lambda: (CapacityConfig().v0_2(), RecordConfig().v0_2()),
+            "v0.3.0": lambda: (CapacityConfig().v0_3(), RecordConfig().v0_3())}
 
 
 def f1(tag: str) -> list[dict]:
@@ -63,11 +68,9 @@ def f1(tag: str) -> list[dict]:
     for r in out:
         for old, new in (("keys 0.2 adds", "keys later versions add"), ("columns and keys added in 0.2", "columns and keys added later")):
             r["note"] = r["note"].replace(old, new)
-        if "records differ only" in r["note"] and tag == "v0.2.0":
+        if "records differ only" in r["note"] and tag != "v0.1.0":
             r["note"] = r["note"].replace("in the A3 text and in keys", "in keys")
-    old = tag == "v0.1.0"
-    got = (config_hash(CapacityConfig().v0_1() if old else CapacityConfig().v0_2()),
-           config_hash(RecordConfig().v0_1() if old else RecordConfig().v0_2()))
+    got = tuple(config_hash(c) for c in SETTINGS[tag]())
     out.append(check_v02.row(f"F1 {tag} hashes", "the release's", f"{got[0]}, {got[1]}", got == HASHES[tag]))
     return out
 

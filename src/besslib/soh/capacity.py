@@ -573,7 +573,11 @@ def fade_rate(
 
     The band is the core's: a Student-t interval on the lag-1 sandwich standard error,
     which allows for scatter that differs between kinds of pair and for the correlation
-    of pairs that share a rest (``besslib.soh._core``). A bootstrap that resamples whole
+    of pairs that share a rest (``besslib.soh._core``). With ``config.fade_gain_term``
+    (version 0.4) the band also carries the current sensor's gain error, as the capacity's
+    band does: ``gain_error / sqrt(3)`` (with ``gain_rectangular``) times the rate, in
+    quadrature with the normal quantile, because a gain error scales every charge and so the
+    rate (JCGM 100:2008, 4.3.7 and 5.1.2). A bootstrap that resamples whole
     calendar months of pairs (``n_boot`` times, fixed ``seed``; the same terms as the
     core's solve) is reported next to it as a check (``rate_boot_low``,
     ``rate_boot_high``): it also keeps any correlation within a month (temperature,
@@ -596,7 +600,8 @@ def fade_rate(
     out = {"reference_capacity_ah": ref, "config_hash": config_hash(config), "n_pairs": int(len(t))}
     t0 = float(t[0]) if len(t) else 0.0
     state = _core.fade_state(
-        spec.nominal_capacity_ah, t0, _VOLTAGE_CODES[config.voltage_terms], int(config.band_forgetting), int(config.plausibility)
+        spec.nominal_capacity_ah, t0, _VOLTAGE_CODES[config.voltage_terms], int(config.band_forgetting), int(config.plausibility),
+        int(config.fade_gain_term),
     )
     for k in range(len(t)):
         _core.update(

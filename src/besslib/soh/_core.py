@@ -98,7 +98,9 @@ only. ``m / (m - p)`` is the usual degrees-of-freedom factor, and the band uses 
 Student-t quantile. ``p`` counts the parameters of the solve (a term left out does not
 count). This form is not positive by construction: a negative variance of the main
 quantity is reported as not possible, never replaced by a floor. The current sensor's
-gain error is added to the capacity's band as a systematic term. The Birge ratio
+gain error is added to the capacity's band as a systematic term, and, with ``gain_term``
+(version 0.4), to the fade rate's band: a gain error scales every charge, so it scales the
+rate by the same fraction, and averaging does not reduce it. The Birge ratio
 (reduced chi-square) and the lag-1 correlation ``rho`` of the weighted residuals are
 reported as diagnostics; they do not scale the band.
 
@@ -391,11 +393,13 @@ class Fit:
     ``r0_f`` and ``r0_e`` are the reference voltages of the voltage terms (the first full
     and the first empty rest; ``has_r0_f``, ``has_r0_e`` say whether they are set);
     ``wu_f``, ``su_f``, ``wu_e``, ``su_e`` are the decayed sums ``sum lambda`` and ``sum
-    lambda (u - r0)`` over the full and the empty rests seen.
+    lambda (u - r0)`` over the full and the empty rests seen. ``gain`` is 1 when the band of
+    the main quantity carries the gain term: always for the capacity fit, for the fade fit
+    with ``gain_term`` (version 0.4).
     """
 
     __slots__ = (
-        "p", "fade", "trend", "voltage", "band", "plausibility", "c_weight", "tau_days",
+        "p", "fade", "trend", "voltage", "band", "plausibility", "gain", "c_weight", "tau_days",
         "t_last", "t_last_cross", "t_wrong", "t0_days", "has_t0",
         "a", "h", "c", "l", "ly", "yl", "yy1", "s4", "s4l",
         "m", "m_lag", "m_cross", "m_same", "m_ff", "m_ee", "m2", "m2_lag", "m2_ll", "n", "y_min", "y_max",
@@ -413,14 +417,16 @@ class Fit:
         voltage: int = 0,
         band_forgetting: int = 1,
         plausibility: int = 0,
+        gain_term: int = 0,
     ) -> None:
-        self.fade = 1 if fade != 0 else 0  # 1: the fade fit (main quantity r, minimum span, no gain term)
+        self.fade = 1 if fade != 0 else 0  # 1: the fade fit (main quantity r, minimum span)
         self.trend = 1 if trend != 0 or fade != 0 else 0
         self.voltage = 0  # 1: a linear term at each end; 2: a linear and a quadratic one
         if voltage == 1 or voltage == 2:
             self.voltage = voltage
         self.band = 2 if band_forgetting == 2 else 1
         self.plausibility = 1 if plausibility != 0 else 0
+        self.gain = 1 if fade == 0 or gain_term != 0 else 0  # 1: the gain term in the main quantity's band
         self.p = 2 + self.trend + 2 * self.voltage
         self.c_weight = float(c_weight)
         self.tau_days = float(tau_days)  # memory time; 0 or less means no forgetting
@@ -487,10 +493,12 @@ def fade_state(
     voltage_terms: int = 0,
     band_forgetting: int = 1,
     plausibility: int = 0,
+    gain_term: int = 0,
 ) -> Fit:
     """The fade model: regressors (x, x * y, dt), plus the voltage terms as in
-    ``capacity_state``; no forgetting. The defaults are the fit of release 0.1.0."""
-    return Fit(c_weight, 0.0, t0_days, 1, 1, voltage_terms, band_forgetting, plausibility)
+    ``capacity_state``; no forgetting. With ``gain_term`` the rate's band carries the gain
+    error (version 0.4). The defaults are the fit of release 0.1.0."""
+    return Fit(c_weight, 0.0, t0_days, 1, 1, voltage_terms, band_forgetting, plausibility, gain_term)
 
 
 def decay(state: Fit, t_days: float) -> None:
@@ -918,9 +926,11 @@ def solve(
     docstring). A parameter other than the main one whose sandwich variance comes out
     negative gets ``sigma`` NaN. For the capacity fit, ``gain_error`` (the relative
     standard uncertainty of the current sensor's gain) is added to the band of C as a systematic term: it moves
-    every pair the same way, so averaging does not reduce it. For the fade fit it is left
-    out (it scales the rate by at most that fraction). ``min_span_years`` applies to the
-    fade fit only. A voltage term whose kind of pair has a decayed count below
+    every pair the same way, so averaging does not reduce it. For the fade fit it scales
+    the rate by the same fraction: it is added to the rate's band, ``gain_error`` times the
+    rate, when the state was made with ``gain_term`` (version 0.4), and left out otherwise
+    (releases 0.1.0 to 0.3.0). It enters the band only, not ``sigma``, for the fade fit.
+    ``min_span_years`` applies to the fade fit only. A voltage term whose kind of pair has a decayed count below
     ``min_same`` is left out of the solve, and so is the trend of the capacity fit while
     the decayed count of full-to-empty and empty-to-full pairs is below
     ``min_cross_trend``, and a quadratic voltage term while its kind's decayed count of
@@ -1164,7 +1174,7 @@ def solve(
             out.sigma[I_C] = math.sqrt(var)
     k = t_quantile(z, dof)
     sys_part = 0.0
-    if state.fade == 0:
+    if state.gain != 0:
         sys_part = gain_error * value
     half = math.sqrt(k * k * s_main * s_main + z * z * sys_part * sys_part)
     if state.fade == 0:

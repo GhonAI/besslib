@@ -17,8 +17,9 @@ Every output row carries the configuration hash. The settings are the defaults o
 Writes ``validation/results/phase2/system_XX_{tests,monthly}.csv`` and
 ``system_XX_summary.json``.
 
-With ``--settings 0.1 --out DIR`` (or ``0.2``) the run uses the settings of release 0.1.0 (or 0.2.0)
-(``CapacityConfig().v0_1()``, ``v0_2()``) and writes to DIR (check F1, ``check_v03.py``).
+With ``--settings 0.1 --out DIR`` (or ``0.2``, ``0.3``) the run uses the settings of release 0.1.0 (or
+0.2.0, 0.3.0) (``CapacityConfig().v0_1()``, ``v0_2()``, ``v0_3()``) and writes to DIR (check F1,
+``check_v03.py`` and ``check_v04.py``).
 
 Usage:
     python validation/run_capacity.py 1 4 7          # some systems
@@ -133,9 +134,9 @@ def main(argv: list[str]) -> None:
     config, out = CapacityConfig(), OUT
     if "--settings" in argv:
         k = argv.index("--settings")
-        if argv[k + 1] not in ("0.1", "0.2"):
-            sys.exit("--settings takes 0.1 or 0.2 (releases 0.1.0 and 0.2.0); the default is the current settings")
-        config = config.v0_1() if argv[k + 1] == "0.1" else config.v0_2()
+        if argv[k + 1] not in ("0.1", "0.2", "0.3"):
+            sys.exit("--settings takes 0.1, 0.2 or 0.3 (releases 0.1.0 to 0.3.0); the default is the current settings")
+        config = {"0.1": config.v0_1, "0.2": config.v0_2, "0.3": config.v0_3}[argv[k + 1]]()
         del argv[k : k + 2]
     if "--out" in argv:
         k = argv.index("--out")
