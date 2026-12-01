@@ -353,7 +353,8 @@ def test_the_time_of_a_pair_is_between_the_readings(candidates):
 
 
 def test_settings_keep_their_release_hashes():
-    assert config_hash(CapacityConfig()) == "b87def506d61"  # version 0.5, frozen before its run on new seeds
+    assert config_hash(CapacityConfig()) == "4ebced5cfc81"  # version 0.5, frozen before its run on new seeds
+    assert config_hash(CapacityConfig(pw_resolution=False)) == "b87def506d61"  # 0.5 before the resolution rule
     assert config_hash(CapacityConfig().v0_4()) == "afc2e725349e"  # release 0.4.0
     assert config_hash(CapacityConfig().v0_1().v0_4()) == config_hash(CapacityConfig().v0_3().v0_4()) == "afc2e725349e"
     assert config_hash(CapacityConfig().v0_4().v0_3()) == "b30137b3f868"
@@ -373,10 +374,12 @@ def test_settings_keep_their_release_hashes():
     assert [c.fade_gain_term for c in every] == [True, True, False, False, False]
     assert [c.partial_window for c in every] == [True, False, False, False, False]
     assert [c.refuse_no_data for c in every] == [True, False, False, False, False]
+    assert [c.pw_resolution for c in every] == [True, False, False, False, False]
     # the 0.4 setting moves the hash, and only it separates 0.4 from release 0.3.0
     assert config_hash(CapacityConfig().v0_3().with_(fade_gain_term=True)) == config_hash(CapacityConfig().v0_4())
     # the 0.5 settings, and only they, separate 0.5 from release 0.4.0; each moves the hash
-    new = dict(partial_window=True, voltage_gain_error=0.0025, pw_soc_sigma_max=0.04, refuse_no_data=True)
+    new = dict(partial_window=True, voltage_gain_error=0.0025, pw_soc_sigma_max=0.04, refuse_no_data=True,
+               pw_resolution=True)
     assert config_hash(CapacityConfig().v0_4().with_(**new)) == config_hash(CapacityConfig())
     for key, value in new.items():
         assert config_hash(CapacityConfig().v0_4().with_(**{key: value})) != config_hash(CapacityConfig().v0_4()), key

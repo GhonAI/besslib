@@ -38,6 +38,12 @@ Version 0.5, the partial window (a set-up change: the pack's documents give the 
   by construction and the row counts the estimated month ends); where estimates exist, T5c's numbers.
 * T5e (information): the curve given 5 and 10 mV too high, NMC.
 * T5c-cal (information): T5c's numbers with a calibration charge every 7 and 30 days.
+* T5d-cal (D127 Q2, judged with the others on seeds 4000-4199): LFP and the string with a calibration charge every 7
+  and 30 days, the curve and its hysteresis given: per setting, every pack with 0 estimated month ends and every reason
+  ``not possible from this data``; where estimates exist, T5c's numbers beside the count.
+* RS (information): the resolution rule's margin on NMC (``CapacityConfig.pw_resolution``): the fit's attenuation
+  ``sum lambda w sigma_x^2 / sum lambda w x^2`` at every month end with a value (``capacity.capacity_state_at``, the
+  library's own sums), against the rule's limit ``1 / z^2``.
 
 ``--seeds 4000-4199`` (``sim_truth.HELD_OUT_05``) runs the judged set of version 0.5; the seeds go by argument.
 """
@@ -45,6 +51,7 @@ Version 0.5, the partial window (a set-up change: the pack's documents give the 
 from __future__ import annotations
 
 import math
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -53,6 +60,7 @@ import sim_case_common as common
 import sim_truth
 
 from besslib import sim
+from besslib.soh.capacity import capacity_state_at, days
 from besslib.soh.config import CapacityConfig
 
 CASE = "grid-duty"
@@ -113,8 +121,20 @@ FIRST_JUDGED_MONTH = 13
 CURVES = {"pw": 0.0, "pw5": 0.005, "pw10": 0.010}
 
 
-def curve_stats(rec: sim_truth.Recorder, table: pd.DataFrame, prefix: str) -> dict:
-    """One pack's numbers of a partial-window table against the true capacity at each month end (module docstring)."""
+def attenuations(table: pd.DataFrame, spec) -> np.ndarray:
+    """RS: the fit's attenuation (``_core``'s ``sxs / a[0]``) at every month end of ``table`` with a value."""
+    pairs = table.attrs["pairs"]
+    config = CapacityConfig()
+    out = []
+    for t in days(table.index[(table["status"] == sim_truth.OK).to_numpy()]):
+        state = capacity_state_at(pairs, spec, config, float(t))
+        out.append(state.sxs / state.a[0])
+    return np.array(out, dtype=float)
+
+
+def curve_stats(rec: sim_truth.Recorder, table: pd.DataFrame, prefix: str, spec=None) -> dict:
+    """One pack's numbers of a partial-window table against the true capacity at each month end (module docstring);
+    with ``spec``, also the attenuation at each month end with a value (RS)."""
     nominal = float(rec.spec.nominal_capacity_ah)
     out = {}
     for part, first in (("", FIRST_JUDGED_MONTH), ("_all", 1)):
@@ -135,6 +155,8 @@ def curve_stats(rec: sim_truth.Recorder, table: pd.DataFrame, prefix: str) -> di
     refusing = table[table["status"] != sim_truth.OK]
     out[f"{prefix}_all_refusals_say_not_possible"] = bool(refusing["status"].str.startswith("not possible from this data").all())
     out[f"{prefix}_reasons"] = _reasons(table)
+    if spec is not None:
+        out[f"{prefix}_attenuations"] = " ".join(f"{a:.6g}" for a in attenuations(table, spec))
     return out
 
 
@@ -148,7 +170,8 @@ def run_pack(setting: str, seed: int) -> list[dict]:
         if name != "pw" and not setting.startswith("nmc-"):
             continue
         spec = common.shifted_curve(common.without_limits(rec.spec), volts) if volts else common.without_limits(rec.spec)
-        curved[name] = curve_stats(rec, common.capacity_table(reduced, spec, rec.start, rec.months), name)
+        table = common.capacity_table(reduced, spec, rec.start, rec.months)
+        curved[name] = curve_stats(rec, table, name, spec if name == "pw" and setting.startswith("nmc-") else None)
     pw_04 = common.capacity_table(reduced, common.without_limits(rec.spec), rec.start, rec.months, CapacityConfig().v0_4())
     refused_l = limited[limited["status"] != sim_truth.OK]
     estimated = cap[cap["status"] == sim_truth.OK]
@@ -222,6 +245,25 @@ def pw_row(check: str, what: str, t: pd.DataFrame, prefix: str, judged: bool) ->
     return row
 
 
+def refusal_row(check: str, what: str, t: pd.DataFrame) -> dict:
+    """T5d and T5d-cal: every pack with 0 estimated month ends and every reason 'not possible from this data'; where
+    estimates exist, T5c's numbers beside the count (D125, D127 Q2)."""
+    n = len(t)
+    est = t["pw_with_value_all"].to_numpy(int)
+    ok = int(((est == 0) & t["pw_all_refusals_say_not_possible"].astype(bool)).to_numpy().sum())
+    reasons = pd.Series(" | ".join(t["pw_reasons"].fillna("")).split(" | ")).str.rsplit(" x", n=1, expand=True).dropna()
+    top = ""
+    if len(reasons):
+        reasons[1] = reasons[1].astype(int)
+        top = "; ".join(f"{k} (x{v})" for k, v in reasons.groupby(0)[1].sum().sort_values(ascending=False).head(3).items())
+    result = (f"{ok} of {n} packs with 0 estimated month ends and every reason 'not possible from this data'; "
+              f"{int(est.sum())} estimated of {int(t['pw_month_ends_all'].sum())} month ends; reasons: {top}")
+    if est.sum():
+        band = pw_row(check, "", t, "pw", False)
+        result += f"; where estimates exist (T5c's numbers): {band['result']}"
+    return {"check": check, "what": what, "result": result, "pass_if": f"{n} of {n} packs", "passed": bool(ok == n and n > 0)}
+
+
 def pw_rows(setting: str, t: pd.DataFrame) -> list[dict]:
     """The rows of version 0.5 for one setting (module docstring)."""
     if "pw_held" not in t.columns:
@@ -245,24 +287,19 @@ def pw_rows(setting: str, t: pd.DataFrame) -> list[dict]:
     elif setting.startswith("nmc-"):
         rows.append(pw_row("T5c-cal", f"{setting}: a calibration charge, the cell curve given (information)", t, "pw", False))
     elif setting.endswith("-never"):
-        est = t["pw_with_value_all"].to_numpy(int)
-        ok = int(((est == 0) & t["pw_all_refusals_say_not_possible"].astype(bool)).to_numpy().sum())
-        reasons = pd.Series(" | ".join(t["pw_reasons"].fillna("")).split(" | ")).str.rsplit(" x", n=1, expand=True).dropna()
-        top = ""
-        if len(reasons):
-            reasons[1] = reasons[1].astype(int)
-            top = "; ".join(f"{k} (x{v})" for k, v in reasons.groupby(0)[1].sum().sort_values(ascending=False).head(3).items())
-        result = (f"{ok} of {n} packs with 0 estimated month ends and every reason 'not possible from this data'; "
-                  f"{int(est.sum())} estimated of {int(t['pw_month_ends_all'].sum())} month ends; reasons: {top}")
-        if est.sum():  # where estimates exist, T5c's numbers beside the count (reported, D125)
-            band = pw_row("T5d", "", t, "pw", False)
-            result += f"; where estimates exist (T5c's numbers): {band['result']}"
-        rows.append({"check": "T5d", "what": f"{setting}: no calibration charge, the cell curve and its hysteresis given: no "
-                                            "estimate from rests where the curve is too flat for its hysteresis",
-                     "result": result, "pass_if": f"{n} of {n} packs", "passed": bool(ok == n and n > 0)})
+        rows.append(refusal_row("T5d", f"{setting}: no calibration charge, the cell curve and its hysteresis given: no "
+                                       "estimate from rests where the curve is too flat for its hysteresis", t))
     else:
-        rows.append(pw_row("T5d-cal", f"{setting}: a calibration charge, the cell curve and its hysteresis given "
-                                      "(information)", t, "pw", False))
+        rows.append(refusal_row("T5d-cal", f"{setting}: a calibration charge, the cell curve and its hysteresis given: no "
+                                           "estimate from rests the curve cannot resolve (D127)", t))
+    if setting.startswith("nmc-") and "pw_attenuations" in t.columns:
+        a = _widths(t, "pw_attenuations")
+        limit = 1.0 / NormalDist().inv_cdf(0.5 + CapacityConfig().level / 2.0) ** 2
+        rows.append(common.info_row(
+            "RS", f"{setting}: the resolution rule's margin: the fit's attenuation at month ends with a value, against its "
+                  f"limit 1/z^2 = {limit:.3f}",
+            f"{len(a)} month ends; median {np.median(a):.2g}, largest {np.max(a):.2g} ({np.max(a) / limit:.2g} of the limit)"
+            if len(a) else "no month end with a value"))
     # R (D125): against release 0.4.0 on the same documents with the BMS's voltage limits (T5a-L's setting, what a
     # datasheet user of 0.4 gets); 0.4 without the limits (T5a's wrong estimates) is shown beside it.
     new, old = int(t["estimated_months_pw"].sum()), int(t["estimated_months_limits"].sum())

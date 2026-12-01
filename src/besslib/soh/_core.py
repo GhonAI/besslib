@@ -289,9 +289,19 @@ the estimate to first order (JCGM 100:2008, 5.1.2) through two more fixed sums, 
 charge between them by recursive total least squares; with Orear's effective variance this fit
 is its first-order form while ``sigma_x`` is small against the spread of ``x``.
 
+Its *resolution rule* (version 0.5): that premise is a number the fit holds, the attenuation ``a =
+sum lambda w sigma_x^2 / sum lambda w x^2`` (``sxs`` over ``a[0]``): the effective-variance
+weights are the first-order form of total least squares only while it is small. ``solve`` with
+``resolution`` refuses where ``a > 1 / z^2`` (``z`` the band's normal quantile; 0.370 at 90 %),
+i.e. where the weighted spread of the read changes is less than ``z`` times their weighted
+uncertainty: the rests the curve reads lie too close together in state of charge for the fit to
+resolve the capacity. It only refuses; where it holds, the estimate and band are unchanged. A
+curve given wrong is a bias it does not see.
+
 Portability rule: plain float arithmetic, a fixed-size state (arrays of length 7, 8, 49
-and 3136, two more of length 7 for the voltage gain, and eight more floats for the voltage references; for the ratio fit 2, 3, 4, 9 and 36), no numpy, no pandas, no growing containers, no
-recursion, no exceptions for control flow. The cell curve is a table of at most ``CURVE_MAX``
+and 3136, two more of length 7 for the voltage gain, one float for the resolution rule, and
+eight more floats for the voltage references; for the ratio fit 2, 3, 4, 9 and 36), no
+numpy, no pandas, no growing containers, no recursion, no exceptions for control flow. The cell curve is a table of at most ``CURVE_MAX``
 points, read by a bounded binary search. Each class maps to a C struct, each function
 to a C function. The test vectors live in ``tests/vectors/``.
 """
@@ -319,6 +329,7 @@ ABOVE_FULL = 14  # set by the caller: the core sees pairs, not the rests (versio
 INSIDE_LIMITS = 15  # set by the caller, against the pack's documented limits (version 0.3)
 TOO_FLAT = 16  # set by the caller: the rests it left out for the curve's slope (version 0.5)
 NO_DATA = 17  # set by the caller: the date's month holds no data (version 0.5)
+UNRESOLVED = 18  # the partial window's read changes lie within their own uncertainty (version 0.5)
 
 STATUS_TEXT = {
     OK: "estimated",
@@ -347,6 +358,10 @@ STATUS_TEXT = {
     ),
     TOO_FLAT: "not possible from this data: the rests lie where the given curve is too flat for its hysteresis",
     NO_DATA: "not possible from this data: no data in this month",
+    UNRESOLVED: (
+        "not possible from this data: the rests the given curve reads lie too close together in state of charge for "
+        "their uncertainty"
+    ),
 }
 
 #: Relative rounding tolerance of the band's sums, for 64-bit arithmetic. A 32-bit port
@@ -416,7 +431,8 @@ class Fit:
     the main quantity carries the gain term: always for the capacity fit, for the fade fit
     with ``gain_term`` (version 0.4). ``gv0`` = sum lambda w a dx_dg and ``gv1`` = sum lambda w a
     dx_dg y (version 0.5): the first-order change of every pair's ``x`` per unit of the voltage
-    meter's gain, for the band's voltage term (``solve``).
+    meter's gain, for the band's voltage term (``solve``). ``sxs`` = sum lambda w sigma_x^2 (version
+    0.5): with ``a[0]`` = sum lambda w x^2, the fit's attenuation for the resolution rule (``solve``).
     """
 
     __slots__ = (
@@ -425,7 +441,7 @@ class Fit:
         "a", "h", "c", "l", "ly", "yl", "yy1", "s4", "s4l",
         "m", "m_lag", "m_cross", "m_same", "m_ff", "m_ee", "m2", "m2_lag", "m2_ll", "n", "y_min", "y_max",
         "prev_ok", "prev_linked", "prev_a", "prev_q", "prev_w", "prev_t", "prev_z",
-        "r0_f", "r0_e", "has_r0_f", "has_r0_e", "wu_f", "su_f", "wu_e", "su_e", "gv0", "gv1",
+        "r0_f", "r0_e", "has_r0_f", "has_r0_e", "wu_f", "su_f", "wu_e", "su_e", "gv0", "gv1", "sxs",
     )
 
     def __init__(
@@ -494,6 +510,7 @@ class Fit:
         self.su_e = 0.0
         self.gv0 = [0.0] * P_MAX  # sum lambda w a dx_dg (version 0.5)
         self.gv1 = [0.0] * P_MAX  # sum lambda w a dx_dg y
+        self.sxs = 0.0  # sum lambda w sigma_x^2 (version 0.5)
 
 
 def capacity_state(
@@ -554,6 +571,7 @@ def decay(state: Fit, t_days: float) -> None:
         state.gv0[k] *= f
         state.gv1[k] *= f
     state.c *= f
+    state.sxs *= f
     state.yy1 *= f
     state.m *= f
     state.m_lag *= f
@@ -689,6 +707,7 @@ def update(
         state.gv0[r] += w * row[r] * dx_dg
         state.gv1[r] += w * row[r] * dx_dg * y
     state.c += w * q_ah * q_ah
+    state.sxs += w * sigma_x * sigma_x
     for r in range(p):
         for s in range(p):
             ww = w * w * row[r] * row[s]
@@ -912,9 +931,9 @@ class Estimate:
     capacity at the date, or the rate for the fade fit. ``terms`` holds the ``TERM_``
     bits of the optional terms used, ``p`` the number of parameters solved for, ``dof``
     the band's degrees of freedom. ``theta``, ``low`` and ``high`` are also filled when
-    the status is ``OUT_OF_RANGE``, so the caller can say what came out; it is not an
-    estimate then. ``u_full`` and ``u_empty`` are the reference voltages at which the
-    capacity is read (volts; NaN without voltage terms in the solve, or without a rest
+    the status is ``OUT_OF_RANGE`` or ``UNRESOLVED``, so the caller can say what came
+    out; it is not an estimate then. ``u_full`` and ``u_empty`` are the reference
+    voltages at which the capacity is read (volts; NaN without voltage terms in the solve, or without a rest
     of that kind). ``dof_beta`` is the degrees of freedom of the offset's band, by the
     same rule as ``dof`` on the offset's own scores.
     """
@@ -1008,6 +1027,7 @@ def solve(
     min_cross_trend: float = 0.0,
     min_quad: float = 0.0,
     voltage_gain: float = 0.0,
+    resolution: int = 0,
 ) -> Estimate:
     """The estimate at ``t_days`` (the state is decayed to it first).
 
@@ -1034,6 +1054,11 @@ def solve(
     ``gv0`` and ``gv1`` that is ``-A^-1 (c0 gv0 + r gv1)``, over the terms used. The term is
     added in quadrature with the normal quantile, as the current gain's.
 
+    ``resolution`` (version 0.5, the partial window): an estimate that would be ``OK`` is
+    ``UNRESOLVED`` where the fit's attenuation ``sxs / a[0]`` exceeds ``1 / z^2``, i.e. where
+    ``z^2 sxs > a[0]`` (module docstring). It only refuses; ``theta``, ``low`` and ``high`` stay
+    filled, as for ``OUT_OF_RANGE``.
+
     The capacity fit's main quantity is the capacity at the date, read at the reference
     voltages at the date (``u_full``, ``u_empty``), with the gradient of the module
     docstring; without trend and voltage terms in the solve it is the parameter ``C``
@@ -1042,7 +1067,8 @@ def solve(
     Status, in this order: ``TOO_FEW_FULL_EMPTY``, ``TOO_FEW_SAME_KIND``; ``STALE``
     (capacity fit) or ``SHORT_SPAN`` (fade fit); ``WRONG_SIGN`` (with plausibility);
     ``SINGULAR``; ``NO_BAND``; ``OUT_OF_RANGE`` (capacity fit with plausibility: the
-    capacity or the low end of its band at or below zero); else ``OK``.
+    capacity or the low end of its band at or below zero); ``UNRESOLVED`` (with ``resolution``);
+    else ``OK``.
     """
     decay(state, t_days)
     out = Estimate()
@@ -1299,6 +1325,9 @@ def solve(
     out.high = value + half
     if state.fade == 0 and state.plausibility != 0 and (value <= 0.0 or out.low <= 0.0):
         out.status = OUT_OF_RANGE
+        return out
+    if resolution != 0 and z * z * state.sxs > state.a[0]:
+        out.status = UNRESOLVED
         return out
     out.status = OK
     return out

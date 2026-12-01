@@ -22,16 +22,25 @@ writes them) run at version 0.5 (``NEW``) and with release 0.4.0's code (``OLD``
 by value: none of those cases gives its pack a curve, so R, T6a and W must be unchanged. The columns version 0.5 adds
 (``estimated_months_04``) are named, not compared.
 
+With ``--grid NEW OLD`` it checks the resolution rule (``CapacityConfig.pw_resolution``) on case 5's development
+packs: ``NEW`` and ``OLD`` are ``grid.csv`` files of the same packs, with the rule and from the build before it. On
+the NMC settings every status, value and band of the old file must be unchanged (the rule's limit lies far above
+their attenuation); on ``string-7`` no month end may be estimated, every reason ``not possible from this data``. The
+columns the rule adds (``pw_attenuations``) are named, not compared; on the string the columns that changed are
+listed.
+
 Writes ``validation/results/checks_v05.csv``, or the file given with ``--out``.
 
 Usage:
     python validation/check_v05.py --f1 data/s28/f1 --f2 data/s28/f2 --sim data/s28/sample05 data/s28/v040/sample04
+    python validation/check_v05.py --grid data/s30/dev/grid.csv data/s28/dev/grid.csv --out data/s30/checks_grid_rule.csv
 """
 
 from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -249,6 +258,56 @@ def sim_sample(new_dir: Path, old_dir: Path) -> list[dict]:
         "of the cases without a curve stand for 0.5")]
 
 
+def grid_rule(new_path: Path, old_path: Path) -> list[dict]:
+    """The resolution rule on case 5's development packs against the build before it (module docstring)."""
+    skip = {"capacity_config_hash", "record_config_hash", "machine", "seed_set"}
+    new = pd.read_csv(new_path, keep_default_na=False, na_values=[""], dtype=str)
+    old = pd.read_csv(old_path, keep_default_na=False, na_values=[""], dtype=str)
+    if set(new["capacity_config_hash"]) != {config_hash(CapacityConfig())}:
+        raise SystemExit(f"{new_path}: not today's settings")
+    if set(old["capacity_config_hash"]) != {config_hash(CapacityConfig(pw_resolution=False))}:
+        raise SystemExit(f"{old_path}: not the build before the resolution rule")
+    added = sorted(set(new.columns) - set(old.columns) - skip)
+    cols = [c for c in old.columns if c not in skip]
+    key = ["setting", "seed"]
+    merged = new.merge(old, on=key, how="inner", suffixes=("", "_old"))
+    rows = []
+    nmc = merged[merged["setting"].str.startswith("nmc-")]
+    if len(nmc):
+        values = differ = 0
+        named = set()
+        for c in cols:
+            if c in key:
+                continue
+            bad = (nmc[c].fillna("") != nmc[f"{c}_old"].fillna("")).to_numpy()
+            values += len(nmc)
+            differ += int(bad.sum())
+            if bad.any():
+                named.add(c)
+        settings = ", ".join(sorted(set(nmc["setting"])))
+        rows.append(check_v02.row(
+            "Resolution rule, NMC (development)", "every status, value and band unchanged",
+            f"{differ} of {values} values differ on {len(nmc)} packs ({settings}; seeds {nmc['seed'].astype(int).min()}-"
+            f"{nmc['seed'].astype(int).max()})", len(nmc) > 0 and differ == 0,
+            (f"columns that differ: {sorted(named)}; " if named else "") + f"columns the rule adds, not compared: {added}"))
+    string = merged[merged["setting"] == "string-7"]
+    if len(string):
+        est = string["pw_with_value_all"].astype(int)
+        says = string["pw_all_refusals_say_not_possible"] == "True"
+        before = string["pw_with_value_all_old"].astype(int)
+        changed = sorted(c for c in cols if c not in key and
+                         (string[c].fillna("") != string[f"{c}_old"].fillna("")).any())
+        text = re.escape(_core.STATUS_TEXT[_core.UNRESOLVED])
+        refused = string["pw_reasons"].fillna("").str.extract(rf"{text} x(\d+)")[0].fillna("0").astype(int)
+        rows.append(check_v02.row(
+            "Resolution rule, string-7 (development)", "0 estimated month ends, every reason 'not possible from this data'",
+            f"{int(est.sum())} estimated month ends on {len(string)} strings (before the rule: {int(before.sum())} on "
+            f"{int((before > 0).sum())} strings); {int((says).sum())} of {len(string)} strings with every reason 'not possible "
+            f"from this data'; {int(refused.sum())} month ends refused by the rule's reason",
+            bool(len(string) and est.sum() == 0 and says.all()), f"columns that changed: {changed}"))
+    return rows
+
+
 def main(argv: list[str]) -> None:
     out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else RESULTS / "checks_v05.csv"
     rows = []
@@ -261,8 +320,11 @@ def main(argv: list[str]) -> None:
     if "--sim" in argv:
         k = argv.index("--sim")
         rows += sim_sample(Path(argv[k + 1]), Path(argv[k + 2]))
+    if "--grid" in argv:
+        k = argv.index("--grid")
+        rows += grid_rule(Path(argv[k + 1]), Path(argv[k + 2]))
     if not rows:
-        sys.exit("--f1 DIR, --f2 DIR and/or --sim NEW OLD")
+        sys.exit("--f1 DIR, --f2 DIR, --sim NEW OLD and/or --grid NEW OLD")
     pd.DataFrame(rows, columns=check_v02.COLUMNS).to_csv(out, index=False)
     for r in rows:
         print(f"{r['check']}: {r['value']} -> {r['result']}  {r['note'][:600]}")

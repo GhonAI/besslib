@@ -51,19 +51,20 @@ def curve_v(s):
 
 
 def rest_table(seed=0, days=420, cap=100.0, fade_per_year=-2.0, beta=-0.6, gain=0.0, noise_v=0.0005, noise_q=0.05,
-               flat=False, gap=None, start="2021-01-01", current_gain=0.0):
+               flat=False, gap=None, start="2021-01-01", current_gain=0.0, soc=(0.2, 0.85)):
     """About three accepted rests a day at random states of charge in 0.2-0.85, as ``classify_rests`` writes them.
 
     The charge between rests is the true change of state of charge times the capacity at the time, plus the offset
     ``beta`` (Ah per day) and noise; ``gain`` is the voltage meter's gain error; ``gap`` (first, last day) leaves
-    out the rests in that interval; ``current_gain`` the current sensor's, which scales every counted charge."""
+    out the rests in that interval; ``current_gain`` the current sensor's, which scales every counted charge; ``soc``
+    the range of the true states of charge."""
     rng = np.random.default_rng(seed)
     n = days * 3
     t = np.sort(rng.uniform(0.0, days, n))
     if gap is not None:
         t = t[(t < gap[0]) | (t > gap[1])]
         n = len(t)
-    s = rng.uniform(0.2, 0.85, n)
+    s = rng.uniform(soc[0], soc[1], n)
     c = cap + fade_per_year * t / 365.25
     dq = np.diff(s) * c[1:] + beta * np.diff(t) + rng.normal(0.0, noise_q, n - 1)
     charge = np.concatenate([[0.0], np.cumsum(dq)]) * (1.0 + current_gain)
@@ -354,6 +355,67 @@ def test_a_month_without_data_is_refused():
     assert late["status"].iloc[0] != _core.STATUS_TEXT[_core.NO_DATA] and late["status"].iloc[0].startswith("not possible")
 
 
+def _attenuation(pairs, t_days, config=CONFIG):
+    state = capacity_state_at(pairs, SPEC, config, t_days)
+    return state.sxs / state.a[0]
+
+
+def test_rests_too_close_together_are_refused_by_the_resolution_rule():
+    """Rests within 0.01 of each other in state of charge: the read changes lie within their own uncertainty, so the
+    fit's attenuation exceeds 1 / z^2 and every month end the fit would estimate is refused, with D127's text."""
+    rests, _, _ = rest_table(seed=4, days=200, soc=(0.80, 0.81), gain=0.0015)
+    at = pd.date_range("2021-01-31", periods=6, freq="ME")
+    on = estimate_capacity(None, SPEC, rests=rests, at=at)
+    off = estimate_capacity(None, SPEC, rests=rests, at=at, config=CONFIG.with_(pw_resolution=False))
+    text = _core.STATUS_TEXT[_core.UNRESOLVED]
+    assert text == ("not possible from this data: the rests the given curve reads lie too close together in state of "
+                    "charge for their uncertainty")
+    assert (off["status"] == "estimated").all() and (on["status"] == text).all()
+    assert on["capacity_ah"].isna().all() and on["capacity_ah_low"].isna().all()
+    days_at = ((at - pd.Timestamp("2000-01-01")).total_seconds() / 86400.0).to_numpy()
+    assert all(_attenuation(on.attrs["pairs"], float(t)) > 1.0 / Z90**2 for t in days_at)
+
+
+def test_the_resolution_rule_only_refuses():
+    """Rests spread over 0.2-0.85: the attenuation is far below 1 / z^2 and the table is the one without the rule."""
+    rests, _, _ = rest_table(seed=3, days=300, gain=0.002)
+    at = pd.date_range("2021-01-31", periods=10, freq="ME")
+    on = estimate_capacity(None, SPEC, rests=rests, at=at)
+    off = estimate_capacity(None, SPEC, rests=rests, at=at, config=CONFIG.with_(pw_resolution=False))
+    pd.testing.assert_frame_equal(on, off)
+    assert (on["status"] == "estimated").sum() >= 9
+    t = float(((at[-1] - pd.Timestamp("2000-01-01")).total_seconds()) / 86400.0)
+    assert _attenuation(on.attrs["pairs"], t) < 0.01
+
+
+def test_the_resolution_rule_in_the_core():
+    """The step path keeps the same sum as the batch path; the core refuses exactly where z^2 sxs > a[0]; the fade fit
+    and a solve without ``resolution`` never see the rule; release 0.4.0's settings have it off."""
+    rests, _, _ = rest_table(seed=4, days=420, soc=(0.80, 0.81))
+    pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
+    t, x, dt, q, sq, sx, linked = (pairs[c].to_numpy() for c in ("t_end", "x", "dt_days", "q_ah", "sigma_q_ah",
+                                                                  "sigma_x", "linked"))
+    td = ((pd.DatetimeIndex(t) - pd.Timestamp("2000-01-01")).total_seconds() / 86400.0).to_numpy()
+    state = _core.capacity_state(NOMINAL, CONFIG.tau_days, 1, 0, 2, 1)
+    for k in range(len(td)):
+        _core.update(state, float(td[k]), float(x[k]), float(dt[k]), float(q[k]), float(sq[k]), float(sx[k]),
+                     int(linked[k]), 0.0, 0.0, _core.PAIR_PARTIAL, 0.0)
+    batch = capacity_state_at(pairs, SPEC, CONFIG, float(td[-1]))
+    assert state.sxs == pytest.approx(batch.sxs, rel=1e-12) and state.a[0] == pytest.approx(batch.a[0], rel=1e-12)
+    z_edge = math.sqrt(state.a[0] / state.sxs)
+    gain = CONFIG.gain_error / math.sqrt(3.0)
+
+    def status(z, resolution=1):
+        return _core.solve(state, float(td[-1]), z, gain, 3.0, 0.0, 1.0, 0.0, 2.0, 0.0, resolution).status
+
+    assert status(z_edge * (1.0 + 1e-9)) == _core.UNRESOLVED and status(z_edge * (1.0 - 1e-9)) == _core.OK
+    assert status(z_edge * 2.0, resolution=0) == _core.OK
+    est = _core.solve(state, float(td[-1]), Z90, gain, 3.0, 0.0, 1.0, 0.0, 2.0, 0.0, 1)
+    assert est.status == _core.UNRESOLVED and math.isfinite(est.theta[_core.I_C]) and est.low < est.high
+    assert CapacityConfig().v0_4().pw_resolution is False and CapacityConfig().pw_resolution is True
+    assert fade_rate(pairs, SPEC, CONFIG, n_boot=0)["status"] == "estimated"  # the rule is for the capacity at a date
+
+
 def test_the_frame_gives_the_months_with_data():
     from besslib.soh import capacity as module
 
@@ -405,27 +467,40 @@ def _to_f32(state):
             setattr(state, name, [r(e) for e in v])
 
 
-_PAIR_COLUMNS = ["t_days", "x", "dt_days", "q_ah", "sigma_q_ah", "sigma_x", "linked", "kind", "dx_dg"]
+_PAIR_COLUMNS = ["record", "t_days", "x", "dt_days", "q_ah", "sigma_q_ah", "sigma_x", "linked", "kind", "dx_dg"]
 _OUT = ("status", "low", "high", "chi2", "dof", "birge", "rho", "m", "m_cross", "m_same", "terms", "p", "dof_beta",
         *(f"theta{i}" for i in range(_core.P_MAX)), *(f"sigma{i}" for i in range(_core.P_MAX)))
-_SETTINGS = ("fit", "tau_days", "trend", "band", "plausibility", "voltage_gain")
+_SETTINGS = ("record", "fit", "tau_days", "trend", "band", "plausibility", "voltage_gain", "resolution")
 
 
 def _v05_vector_inputs():
-    """Pairs of the partial window from one synthetic record (with a voltage gain and a long gap), and the curve's
-    vectors: voltages across the NMC-like curve, below and above it, with a hysteresis."""
-    rests, _, _ = rest_table(seed=46, days=500, gain=0.0015, gap=(240, 262))
-    pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
-    inputs = pd.DataFrame({
-        "t_days": ((pairs["t_end"] - pd.Timestamp("2000-01-01")).dt.total_seconds() / 86400.0).to_numpy(),
-        "x": pairs["x"], "dt_days": pairs["dt_days"], "q_ah": pairs["q_ah"], "sigma_q_ah": pairs["sigma_q_ah"],
-        "sigma_x": pairs["sigma_x"], "linked": pairs["linked"], "kind": _core.PAIR_PARTIAL, "dx_dg": pairs["dx_dg"],
-    })
-    at = inputs["t_days"].iloc[[2, 10, 60, 300, 700, 701, 900, 1200, len(inputs) - 1]].to_numpy() + 0.25
+    """Pairs of the partial window from two synthetic records, and the curve's vectors: voltages across the NMC-like
+    curve, below and above it, with a hysteresis. Record 0: rests over 0.2-0.85 with a voltage gain and a long gap.
+    Record 1: rests within 0.80-0.81, whose read changes lie within their own uncertainty, for the resolution rule
+    (``resolution`` 1 refuses there, 0 gives the fit's numbers)."""
+    frames = []
+    for record, kw in ((0, dict(seed=46, days=500, gain=0.0015, gap=(240, 262))),
+                       (1, dict(seed=4, days=200, gain=0.0015, soc=(0.80, 0.81)))):
+        rests, _, _ = rest_table(**kw)
+        pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
+        frames.append(pd.DataFrame({
+            "record": record,
+            "t_days": ((pairs["t_end"] - pd.Timestamp("2000-01-01")).dt.total_seconds() / 86400.0).to_numpy(),
+            "x": pairs["x"], "dt_days": pairs["dt_days"], "q_ah": pairs["q_ah"], "sigma_q_ah": pairs["sigma_q_ah"],
+            "sigma_x": pairs["sigma_x"], "linked": pairs["linked"], "kind": _core.PAIR_PARTIAL, "dx_dg": pairs["dx_dg"],
+        }))
+    inputs = pd.concat(frames, ignore_index=True)
+    first = inputs[inputs["record"] == 0]
+    at = first["t_days"].iloc[[2, 10, 60, 300, 700, 701, 900, 1200, len(first) - 1]].to_numpy() + 0.25
     vg = CONFIG.voltage_gain_error / math.sqrt(3.0)
-    settings = [("capacity", 180.0, 1, 2, 1, vg), ("capacity", 180.0, 1, 2, 1, 0.0), ("capacity", 60.0, 0, 2, 1, vg),
-                ("capacity", 180.0, 1, 1, 0, vg), ("fade", 0.0, 1, 2, 1, vg)]
-    queries = pd.DataFrame([s + (a,) for s in settings for a in at], columns=_SETTINGS + ("t_days",))
+    settings = [(0, "capacity", 180.0, 1, 2, 1, vg, 1), (0, "capacity", 180.0, 1, 2, 1, 0.0, 1),
+                (0, "capacity", 60.0, 0, 2, 1, vg, 1), (0, "capacity", 180.0, 1, 1, 0, vg, 1),
+                (0, "fade", 0.0, 1, 2, 1, vg, 0)]
+    queries = [s + (a,) for s in settings for a in at]
+    second = inputs[inputs["record"] == 1]
+    at = second["t_days"].iloc[[2, 30, 150, 300, len(second) - 1]].to_numpy() + 0.25
+    queries += [(1, "capacity", 180.0, 1, 2, 1, vg, r, a) for r in (1, 0) for a in at]
+    queries = pd.DataFrame(queries, columns=_SETTINGS + ("t_days",))
     u = np.concatenate([[2.9, 3.0], np.linspace(3.01, 4.18, 40), [_V[-1], 4.4, float("nan")]])
     curve = pd.DataFrame({"u": u, "hysteresis_v": 0.012, "gain_sigma": vg})
     return inputs[_PAIR_COLUMNS], queries, curve
@@ -435,7 +510,8 @@ def _v05_vector_outputs(inputs: pd.DataFrame, queries: pd.DataFrame, rounder=Non
     rows = []
     for key, group in queries.groupby(list(_SETTINGS), sort=False):
         setting = dict(zip(_SETTINGS, key))
-        t0 = float(inputs["t_days"].iloc[0])
+        pairs = inputs[inputs["record"] == setting["record"]]
+        t0 = float(pairs["t_days"].iloc[0])
         if setting["fit"] == "fade":
             state = _core.fade_state(NOMINAL, t0, 0, int(setting["band"]), int(setting["plausibility"]), 1)
         else:
@@ -443,8 +519,8 @@ def _v05_vector_outputs(inputs: pd.DataFrame, queries: pd.DataFrame, rounder=Non
                                          int(setting["band"]), int(setting["plausibility"]))
         k = 0
         for at in group["t_days"]:
-            while k < len(inputs) and inputs["t_days"].iloc[k] <= at:
-                r = inputs.iloc[k]
+            while k < len(pairs) and pairs["t_days"].iloc[k] <= at:
+                r = pairs.iloc[k]
                 _core.update(state, float(r["t_days"]), float(r["x"]), float(r["dt_days"]), float(r["q_ah"]),
                              float(r["sigma_q_ah"]), float(r["sigma_x"]), int(r["linked"]), 0.0, 0.0, int(r["kind"]),
                              float(r["dx_dg"]))
@@ -452,7 +528,7 @@ def _v05_vector_outputs(inputs: pd.DataFrame, queries: pd.DataFrame, rounder=Non
                     rounder(state)
                 k += 1
             e = _core.solve(state, float(at), Z90, CONFIG.gain_error / math.sqrt(3.0), 3.0, 0.0, 1.0, 0.0, 2.0,
-                            float(setting["voltage_gain"]))
+                            float(setting["voltage_gain"]), int(setting["resolution"]))
             row = dict(setting, t_days=at, status=e.status, low=e.low, high=e.high, chi2=e.chi2, dof=e.dof,
                        birge=e.birge, rho=e.rho, m=e.m, m_cross=e.m_cross, m_same=e.m_same, terms=e.terms, p=e.p,
                        dof_beta=e.dof_beta)
@@ -500,7 +576,15 @@ def test_saved_v05_vectors():
                                        equal_nan=True)
     ok = expected[expected["status"] == _core.OK]
     assert set(ok["fit"]) == {"capacity", "fade"} and (ok["m_same"] == 0).all()
-    cap = ok[(ok["fit"] == "capacity") & (ok["tau_days"] == 180.0) & (ok["band"] == 2)]
+    first = expected[expected["record"] == 0]
+    assert not (first["status"] == _core.UNRESOLVED).any()  # the rule does not touch rests spread over 0.2-0.85
+    second = expected[expected["record"] == 1]
+    on, off = second[second["resolution"] == 1].reset_index(), second[second["resolution"] == 0].reset_index()
+    assert len(on) == len(off) > 0 and (on["status"] == _core.UNRESOLVED).sum() >= 4
+    hit = (on["status"] == _core.UNRESOLVED).to_numpy()
+    assert (off["status"][hit] == _core.OK).all() and (on["status"][~hit] == off["status"][~hit]).all()
+    np.testing.assert_array_equal(on["theta0"][hit], off["theta0"][hit])  # it only refuses
+    cap = ok[(ok["record"] == 0) & (ok["fit"] == "capacity") & (ok["tau_days"] == 180.0) & (ok["band"] == 2)]
     on, off = cap[cap["voltage_gain"] > 0].reset_index(), cap[cap["voltage_gain"] == 0].reset_index()
     assert len(on) == len(off) > 0 and (on["theta0"] == off["theta0"]).all()
     assert ((on["high"] - on["low"]) > (off["high"] - off["low"])).all()

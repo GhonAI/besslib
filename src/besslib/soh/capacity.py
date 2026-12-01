@@ -276,6 +276,7 @@ def capacity_state_at(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfi
         state.ly[r] = float((lv * qc * prev[:, r]).sum())
         state.yl[r] = float((lv * cur[:, r] * qp).sum())
     state.c = float((lw * q * q).sum())
+    state.sxs = float((lw * sx * sx).sum())
     state.yy1 = float((lv * qc * qp).sum())
     state.m = float(lam.sum())
     state.m_lag = float(lg.sum())
@@ -327,14 +328,19 @@ def run_core(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfig, at) ->
     return out
 
 
-def _solve(state: _core.Fit, t: float, z: float, config: CapacityConfig, partial: bool = False) -> _core.Estimate:
+def _solve(
+    state: _core.Fit, t: float, z: float, config: CapacityConfig, partial: bool = False, month_end: bool = True,
+) -> _core.Estimate:
     """The core's solve with the settings. ``partial`` (version 0.5): pairs of the partial window, which
-    have no same-kind pairs, and whose band carries the voltage meter's gain."""
+    have no same-kind pairs, whose band carries the voltage meter's gain, and whose capacity at a date
+    (``month_end``) the resolution rule may refuse (``config.pw_resolution``); the fade rate does not
+    take the rule."""
     gain = config.gain_error / math.sqrt(3.0) if config.gain_rectangular else config.gain_error
     if partial:
         return _core.solve(
             state, t, z, gain, config.min_cross, 0.0, config.fade_min_span_years, config.trend_min_cross,
             config.quad_min_rests, config.voltage_gain_error / math.sqrt(3.0),
+            int(config.pw_resolution and month_end),
         )
     return _core.solve(
         state, t, z, gain, config.min_cross, config.min_same, config.fade_min_span_years, config.trend_min_cross,
@@ -424,7 +430,10 @@ def estimate_capacity(
     the voltage meter's gain error (``config.voltage_gain_error``). Where too few pairs remain, the
     status says that the rests lie where the curve is too flat for its hysteresis when the slope
     rule (``config.pw_soc_sigma_max``) left out at least one accepted rest of ``rests`` within the
-    memory time before the date, and that there are too few events in memory otherwise.
+    memory time before the date, and that there are too few events in memory otherwise. With
+    ``config.pw_resolution`` a date whose pairs' read changes of state of charge do not spread beyond
+    their own uncertainty (the fit's attenuation above ``1 / z^2``, ``besslib.soh._core``) is ``not
+    possible from this data`` with that reason.
     """
     config = config or CapacityConfig()
     partial = partial_window(spec, config)
@@ -684,7 +693,7 @@ def fade_rate(
             float(u_a[k]), float(u_b[k]), int(kind[k]), float(dg[k]),
         )
     z = _z(config.level)
-    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config, partial)
+    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config, partial, month_end=False)
     out.update(
         status=_core.STATUS_TEXT[est.status],
         span_years=est.span_years,

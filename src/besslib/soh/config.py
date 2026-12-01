@@ -99,7 +99,7 @@ class CapacityConfig:
     gain error scales every charge and so the rate. The rate itself does not change. It
     defaults to the 0.4 behaviour, and ``v0_3()`` gives the settings of release 0.3.0.
 
-    Version 0.5 adds four settings; each defaults to the 0.5 behaviour, and ``v0_4()`` gives the
+    Version 0.5 adds five settings; each defaults to the 0.5 behaviour, and ``v0_4()`` gives the
     settings of release 0.4.0. ``partial_window``: when the pack's documents give a cell curve
     (``PackSpec.ocv_curve`` with ``ocv_hysteresis_v``), every accepted rest reads its state of charge
     from its relaxed voltage through that curve, and consecutive rests make the pairs, so no full or
@@ -114,7 +114,13 @@ class CapacityConfig:
     estimate to first order (5.1.2). Without a curve nothing changes. ``refuse_no_data``: a date whose
     calendar month holds no data (``estimate_capacity``'s ``months_with_data``) and that the fit would
     give as estimated is ``not possible from this data: no data in this month``, instead of carrying the
-    fit forward from the last pair.
+    fit forward from the last pair. ``pw_resolution``: with the partial window, a date at which the fit's
+    attenuation ``sum lambda w sigma_x^2 / sum lambda w x^2`` exceeds ``1 / z^2`` (``z`` the normal
+    quantile of ``level``; 0.370 at 90 %) is ``not possible from this data: the rests the given curve
+    reads lie too close together in state of charge for their uncertainty``: the fit's weights hold only
+    while the read changes of state of charge spread well beyond their own uncertainty
+    (``besslib.soh._core``, the resolution rule). From the fit's premise and the band's level, not tuned;
+    it only refuses, and it applies to the capacity at a date, not to the fade rate.
     """
 
     current_c_rate: float = 0.005  # frozen: validation/tune_capacity.py
@@ -155,6 +161,7 @@ class CapacityConfig:
     voltage_gain_error: float = 0.0025  # version 0.5: the voltage meter's gain, rectangular half-width
     pw_soc_sigma_max: float = 0.04  # version 0.5: from the documented curves, not tuned
     refuse_no_data: bool = True  # version 0.5: a month without data is not possible
+    pw_resolution: bool = True  # version 0.5: refuse where the read changes do not resolve the capacity
 
     def __post_init__(self) -> None:
         if self.voltage_terms not in VOLTAGE_TERMS:
@@ -320,7 +327,10 @@ _V0_3 = {
 
 #: The settings added in version 0.5, at their release 0.4.0 values.
 _V0_4 = {
-    "CapacityConfig": {"partial_window": False, "voltage_gain_error": 0.0, "pw_soc_sigma_max": 0.0, "refuse_no_data": False},
+    "CapacityConfig": {
+        "partial_window": False, "voltage_gain_error": 0.0, "pw_soc_sigma_max": 0.0, "refuse_no_data": False,
+        "pw_resolution": False,
+    },
     "RecordConfig": {},
 }
 
