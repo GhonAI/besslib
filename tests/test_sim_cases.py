@@ -276,6 +276,31 @@ def test_t5a_l_and_t5b_prime_count_the_right_table():
     assert passed(weekly[:2] + [_grid_row("nmc-7", 2, estimated=1)], "T5b'") is False
 
 
+
+def test_the_refusal_rows_fail_where_no_pack_refuses():
+    """T5a, T5d and T5d-cal write a failed row, not a stop, where every month end of every pack is estimated (no
+    reason to count); RS counts the month ends the resolution rule refused."""
+    _validation()
+    import pandas as pd
+    import sim_case_grid
+    from besslib.soh import _core
+
+    def row(setting, seed, reasons):
+        return {**_grid_row(setting, seed, estimated=36), "reasons": "", "pw_with_value_all": 36 if not reasons else 0,
+                "pw_all_refusals_say_not_possible": True, "pw_reasons": reasons, "pw_month_ends_all": 36,
+                "estimated_months_pw": 0, "estimated_months_04": 0, "pw_held": 20, "pw_with_band": 24, "pw_with_value": 24,
+                "pw_month_ends": 24, "pw_widths": "1.0 1.1", "pw_held_all": 30, "pw_with_band_all": 36, "pw_mean_error_pct": 0.0}
+
+    for setting, check in (("lfp-never", "T5d"), ("lfp-7", "T5d-cal")):
+        (r,) = _rows(sim_case_grid.summary(pd.DataFrame([row(setting, k, "") for k in range(2)])), check)
+        assert r["passed"] is False and r["result"].startswith("0 of 2 packs")
+    (r,) = _rows(sim_case_grid.summary(pd.DataFrame([row("lfp-never", k, "") for k in range(2)])), "T5a")
+    assert r["passed"] is False
+    text = _core.STATUS_TEXT[_core.UNRESOLVED]
+    counts = sim_case_grid._reason_counts(pd.Series([f"{text} x3 | other x1", f"{text} x2", "", None]))
+    assert counts[text] == 5 and counts["other"] == 1
+
+
 def test_t5a_without_limits_is_the_field_case(monkeypatch):
     _validation()
     import sim_case_common

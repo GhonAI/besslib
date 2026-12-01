@@ -60,6 +60,7 @@ import sim_case_common as common
 import sim_truth
 
 from besslib import sim
+from besslib.soh import _core
 from besslib.soh.capacity import capacity_state_at, days
 from besslib.soh.config import CapacityConfig
 
@@ -107,6 +108,15 @@ def estimate_share(rec: sim_truth.Recorder, estimated: pd.DataFrame) -> float:
 def _reasons(cap: pd.DataFrame) -> str:
     counts = cap.loc[cap["status"] != sim_truth.OK, "status"].value_counts()
     return " | ".join(f"{k} x{v}" for k, v in counts.items())
+
+
+def _reason_counts(column: pd.Series) -> pd.Series:
+    """The reasons of ``_reasons`` summed over packs, largest first; empty where no pack refused a month end."""
+    parts = [p.rsplit(" x", 1) for p in " | ".join(column.fillna("").astype(str)).split(" | ")]
+    pairs = [(k, int(v)) for k, v in (p for p in parts if len(p) == 2)]
+    if not pairs:
+        return pd.Series(dtype=int)
+    return pd.DataFrame(pairs).groupby(0)[1].sum().sort_values(ascending=False)
 
 
 def capacity_tables(reduced, spec, start, months) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -251,11 +261,7 @@ def refusal_row(check: str, what: str, t: pd.DataFrame) -> dict:
     n = len(t)
     est = t["pw_with_value_all"].to_numpy(int)
     ok = int(((est == 0) & t["pw_all_refusals_say_not_possible"].astype(bool)).to_numpy().sum())
-    reasons = pd.Series(" | ".join(t["pw_reasons"].fillna("")).split(" | ")).str.rsplit(" x", n=1, expand=True).dropna()
-    top = ""
-    if len(reasons):
-        reasons[1] = reasons[1].astype(int)
-        top = "; ".join(f"{k} (x{v})" for k, v in reasons.groupby(0)[1].sum().sort_values(ascending=False).head(3).items())
+    top = "; ".join(f"{k} (x{v})" for k, v in _reason_counts(t["pw_reasons"]).head(3).items())
     result = (f"{ok} of {n} packs with 0 estimated month ends and every reason 'not possible from this data'; "
               f"{int(est.sum())} estimated of {int(t['pw_month_ends_all'].sum())} month ends; reasons: {top}")
     if est.sum():
@@ -295,11 +301,12 @@ def pw_rows(setting: str, t: pd.DataFrame) -> list[dict]:
     if setting.startswith("nmc-") and "pw_attenuations" in t.columns:
         a = _widths(t, "pw_attenuations")
         limit = 1.0 / NormalDist().inv_cdf(0.5 + CapacityConfig().level / 2.0) ** 2
+        refused = int(_reason_counts(t["pw_reasons"]).get(_core.STATUS_TEXT[_core.UNRESOLVED], 0))
         rows.append(common.info_row(
             "RS", f"{setting}: the resolution rule's margin: the fit's attenuation at month ends with a value, against its "
                   f"limit 1/z^2 = {limit:.3f}",
-            f"{len(a)} month ends; median {np.median(a):.2g}, largest {np.max(a):.2g} ({np.max(a) / limit:.2g} of the limit)"
-            if len(a) else "no month end with a value"))
+            (f"{len(a)} month ends; median {np.median(a):.2g}, largest {np.max(a):.2g} ({np.max(a) / limit:.2g} of the limit)"
+             if len(a) else "no month end with a value") + f"; month ends the rule refused: {refused}"))
     # R (D125): against release 0.4.0 on the same documents with the BMS's voltage limits (T5a-L's setting, what a
     # datasheet user of 0.4 gets); 0.4 without the limits (T5a's wrong estimates) is shown beside it.
     new, old = int(t["estimated_months_pw"].sum()), int(t["estimated_months_limits"].sum())
@@ -319,10 +326,7 @@ def summary(table: pd.DataFrame) -> list[dict]:
         n = len(t)
         if setting.endswith("-never"):
             ok = int(((t["estimated_months"] == 0) & t["all_refusals_say_not_possible"]).sum())
-            reasons = pd.Series(" | ".join(t["reasons"].fillna("")).split(" | ")).str.rsplit(" x", n=1, expand=True)
-            reasons = reasons.dropna()
-            reasons[1] = reasons[1].astype(int)
-            top = reasons.groupby(0)[1].sum().sort_values(ascending=False).head(3)
+            top = _reason_counts(t["reasons"]).head(3)
             share = top / max(int(t["month_ends"].sum()), 1)
             rows.append({
                 "check": "T5a", "what": f"{setting}: no calibration charge: month ends with an A1 estimate, and the reason "

@@ -389,8 +389,8 @@ def test_the_resolution_rule_only_refuses():
 
 
 def test_the_resolution_rule_in_the_core():
-    """The step path keeps the same sum as the batch path; the core refuses exactly where z^2 sxs > a[0]; the fade fit
-    and a solve without ``resolution`` never see the rule; release 0.4.0's settings have it off."""
+    """The step path keeps the same sum as the batch path; the core refuses exactly where z^2 sxs > a[0]; a solve
+    without ``resolution`` never sees the rule; release 0.4.0's settings have it off."""
     rests, _, _ = rest_table(seed=4, days=420, soc=(0.80, 0.81))
     pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
     t, x, dt, q, sq, sx, linked = (pairs[c].to_numpy() for c in ("t_end", "x", "dt_days", "q_ah", "sigma_q_ah",
@@ -413,7 +413,42 @@ def test_the_resolution_rule_in_the_core():
     est = _core.solve(state, float(td[-1]), Z90, gain, 3.0, 0.0, 1.0, 0.0, 2.0, 0.0, 1)
     assert est.status == _core.UNRESOLVED and math.isfinite(est.theta[_core.I_C]) and est.low < est.high
     assert CapacityConfig().v0_4().pw_resolution is False and CapacityConfig().pw_resolution is True
-    assert fade_rate(pairs, SPEC, CONFIG, n_boot=0)["status"] == "estimated"  # the rule is for the capacity at a date
+    state.sxs = state.a[0] / 4.0  # exactly at the limit with z = 2 (both scalings exact in binary): not refused
+    assert 2.0 * 2.0 * state.sxs == state.a[0] and status(2.0) == _core.OK
+
+
+def test_the_full_empty_fit_never_takes_the_rule(monkeypatch):
+    """``capacity._solve`` passes the rule (and the voltage gain) to the partial window's solve only: the fits of full and
+    empty rests keep release 0.4.0's call."""
+    from besslib.soh import capacity as module
+
+    seen = []
+    monkeypatch.setattr(module._core, "solve", lambda *args: seen.append(args))
+    module._solve(None, 0.0, Z90, CONFIG, partial=False)
+    module._solve(None, 0.0, Z90, CONFIG, partial=True)
+    module._solve(None, 0.0, Z90, CONFIG.with_(pw_resolution=False), partial=True)
+    assert [len(a) for a in seen] == [9, 11, 11] and seen[1][10] == 1 and seen[2][10] == 0
+
+
+def test_the_resolution_rule_refuses_the_fade_rate_too():
+    """The fade rate from partial pairs takes the rule (D128 Q1): the record of rests within 0.80-0.81 gives no rate,
+    with D127's text, where the fit without the rule gives one; a record spread over 0.2-0.85 keeps its rate unchanged."""
+    text = _core.STATUS_TEXT[_core.UNRESOLVED]
+    rests, _, _ = rest_table(seed=4, days=420, soc=(0.80, 0.81))
+    pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
+    on = fade_rate(pairs, SPEC, CONFIG, n_boot=0)
+    off = fade_rate(pairs, SPEC, CONFIG.with_(pw_resolution=False), n_boot=0)
+    assert off["status"] == "estimated" and math.isfinite(off["rate_points_per_year"])
+    assert on["status"] == text
+    assert all(math.isnan(on[k]) for k in ("rate_points_per_year", "rate_points_per_year_low",
+                                           "rate_points_per_year_high"))
+    rests, _, _ = rest_table(seed=7, days=700, fade_per_year=-3.0)
+    pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
+    on = fade_rate(pairs, SPEC, CONFIG, n_boot=50)
+    off = fade_rate(pairs, SPEC, CONFIG.with_(pw_resolution=False), n_boot=50)
+    assert on["status"] == "estimated"
+    del on["config_hash"], off["config_hash"]
+    pd.testing.assert_series_equal(pd.Series(on, dtype=object), pd.Series(off, dtype=object), check_exact=True)
 
 
 def test_the_frame_gives_the_months_with_data():
@@ -477,10 +512,14 @@ def _v05_vector_inputs():
     """Pairs of the partial window from two synthetic records, and the curve's vectors: voltages across the NMC-like
     curve, below and above it, with a hysteresis. Record 0: rests over 0.2-0.85 with a voltage gain and a long gap.
     Record 1: rests within 0.80-0.81, whose read changes lie within their own uncertainty, for the resolution rule
-    (``resolution`` 1 refuses there, 0 gives the fit's numbers)."""
+    (``resolution`` 1 refuses there, 0 gives the fit's numbers). Record 2: rests within 0.80-0.82, whose z^2 times the
+    attenuation crosses 1 (about 1.3 early, 0.8 later), so the vectors pin the rule's limit. Record 3: as record 1
+    over 420 days, for the fade rate under the rule."""
     frames = []
     for record, kw in ((0, dict(seed=46, days=500, gain=0.0015, gap=(240, 262))),
-                       (1, dict(seed=4, days=200, gain=0.0015, soc=(0.80, 0.81)))):
+                       (1, dict(seed=4, days=200, gain=0.0015, soc=(0.80, 0.81))),
+                       (2, dict(seed=4, days=200, gain=0.0015, soc=(0.80, 0.82))),
+                       (3, dict(seed=4, days=420, gain=0.0015, soc=(0.80, 0.81)))):
         rests, _, _ = rest_table(**kw)
         pairs = rest_pairs(rest_chain(rests, SPEC, CONFIG), CONFIG)
         frames.append(pd.DataFrame({
@@ -495,11 +534,17 @@ def _v05_vector_inputs():
     vg = CONFIG.voltage_gain_error / math.sqrt(3.0)
     settings = [(0, "capacity", 180.0, 1, 2, 1, vg, 1), (0, "capacity", 180.0, 1, 2, 1, 0.0, 1),
                 (0, "capacity", 60.0, 0, 2, 1, vg, 1), (0, "capacity", 180.0, 1, 1, 0, vg, 1),
-                (0, "fade", 0.0, 1, 2, 1, vg, 0)]
+                (0, "fade", 0.0, 1, 2, 1, vg, 1)]
     queries = [s + (a,) for s in settings for a in at]
     second = inputs[inputs["record"] == 1]
     at = second["t_days"].iloc[[2, 30, 150, 300, len(second) - 1]].to_numpy() + 0.25
     queries += [(1, "capacity", 180.0, 1, 2, 1, vg, r, a) for r in (1, 0) for a in at]
+    third = inputs[inputs["record"] == 2]
+    at = third["t_days"].iloc[[10, 20, 30, 45, 60, 90, 150, 300, len(third) - 1]].to_numpy() + 0.25
+    queries += [(2, "capacity", 180.0, 1, 2, 1, vg, r, a) for r in (1, 0) for a in at]
+    fourth = inputs[inputs["record"] == 3]
+    at = fourth["t_days"].iloc[[len(fourth) - 40, len(fourth) - 1]].to_numpy() + 0.25
+    queries += [(3, "fade", 0.0, 1, 2, 1, vg, r, a) for r in (1, 0) for a in at]
     queries = pd.DataFrame(queries, columns=_SETTINGS + ("t_days",))
     u = np.concatenate([[2.9, 3.0], np.linspace(3.01, 4.18, 40), [_V[-1], 4.4, float("nan")]])
     curve = pd.DataFrame({"u": u, "hysteresis_v": 0.012, "gain_sigma": vg})
@@ -584,6 +629,13 @@ def test_saved_v05_vectors():
     hit = (on["status"] == _core.UNRESOLVED).to_numpy()
     assert (off["status"][hit] == _core.OK).all() and (on["status"][~hit] == off["status"][~hit]).all()
     np.testing.assert_array_equal(on["theta0"][hit], off["theta0"][hit])  # it only refuses
+    for record, fit in ((2, "capacity"), (3, "fade")):  # across the limit; the fade rate takes the rule
+        rows = expected[(expected["record"] == record) & (expected["fit"] == fit)]
+        on, off = rows[rows["resolution"] == 1].reset_index(), rows[rows["resolution"] == 0].reset_index()
+        hit = (on["status"] == _core.UNRESOLVED).to_numpy()
+        assert len(on) == len(off) > 0 and hit.any() and (off["status"][hit] == _core.OK).all()
+        assert (on["status"][~hit] == off["status"][~hit]).all()
+        assert fit == "fade" or (on["status"][~hit] == _core.OK).any()
     cap = ok[(ok["record"] == 0) & (ok["fit"] == "capacity") & (ok["tau_days"] == 180.0) & (ok["band"] == 2)]
     on, off = cap[cap["voltage_gain"] > 0].reset_index(), cap[cap["voltage_gain"] == 0].reset_index()
     assert len(on) == len(off) > 0 and (on["theta0"] == off["theta0"]).all()

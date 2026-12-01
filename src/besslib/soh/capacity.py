@@ -329,18 +329,17 @@ def run_core(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfig, at) ->
 
 
 def _solve(
-    state: _core.Fit, t: float, z: float, config: CapacityConfig, partial: bool = False, month_end: bool = True,
+    state: _core.Fit, t: float, z: float, config: CapacityConfig, partial: bool = False,
 ) -> _core.Estimate:
     """The core's solve with the settings. ``partial`` (version 0.5): pairs of the partial window, which
     have no same-kind pairs, whose band carries the voltage meter's gain, and whose capacity at a date
-    (``month_end``) the resolution rule may refuse (``config.pw_resolution``); the fade rate does not
-    take the rule."""
+    and fade rate the resolution rule may refuse (``config.pw_resolution``)."""
     gain = config.gain_error / math.sqrt(3.0) if config.gain_rectangular else config.gain_error
     if partial:
         return _core.solve(
             state, t, z, gain, config.min_cross, 0.0, config.fade_min_span_years, config.trend_min_cross,
             config.quad_min_rests, config.voltage_gain_error / math.sqrt(3.0),
-            int(config.pw_resolution and month_end),
+            int(config.pw_resolution),
         )
     return _core.solve(
         state, t, z, gain, config.min_cross, config.min_same, config.fade_min_span_years, config.trend_min_cross,
@@ -668,6 +667,11 @@ def fade_rate(
     bootstrap's points to such correlation. The two are not merged: the union of two
     90 % intervals holds the truth more often than 90 %.
 
+    With pairs of the partial window and ``config.pw_resolution`` (version 0.5) the rate is ``not
+    possible from this data`` where the whole record's read changes of state of charge do not spread
+    beyond their own uncertainty (the fit's attenuation above ``1 / z^2``, ``besslib.soh._core``), as
+    the capacity at a date is.
+
     Returns, in points of ``spec.reference_capacity_ah``: ``rate_points_per_year``
     (negative = fade) with ``_low`` and ``_high``; the same per 100 equivalent full
     cycles (charge throughput / (2 x reference capacity)); ``capacity_start_ah``;
@@ -693,7 +697,7 @@ def fade_rate(
             float(u_a[k]), float(u_b[k]), int(kind[k]), float(dg[k]),
         )
     z = _z(config.level)
-    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config, partial, month_end=False)
+    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config, partial)
     out.update(
         status=_core.STATUS_TEXT[est.status],
         span_years=est.span_years,

@@ -120,7 +120,7 @@ class CapacityConfig:
     reads lie too close together in state of charge for their uncertainty``: the fit's weights hold only
     while the read changes of state of charge spread well beyond their own uncertainty
     (``besslib.soh._core``, the resolution rule). From the fit's premise and the band's level, not tuned;
-    it only refuses, and it applies to the capacity at a date, not to the fade rate.
+    it only refuses, and it applies to the capacity at a date and to the fade rate.
     """
 
     current_c_rate: float = 0.005  # frozen: validation/tune_capacity.py
