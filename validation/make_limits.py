@@ -1,10 +1,11 @@
-"""Write ``docs/limits.md`` and ``validation/results/limits.csv``: the known limits of version 0.4.
+"""Write ``docs/limits.md`` and ``validation/results/limits.csv``: the known limits of version 0.5.
 
 The four limits release 0.1.0 named are found again by the same rules, applied to today's result
 files and to the files of the release tag v0.1.0 (``git show``). A limit whose rule finds nothing stays
 under "Fixed in version 0.2", with the number its rule gives now; one it still finds stays open. The
 limits version 0.3's own checks found (the simulator) are open, with their rows; the fade rate's band
-(V6, V6', W-fade) stands under the limit of the BMS stops since version 0.4. This
+(V6, V6', W-fade) stands under the limit of the BMS stops since version 0.4. Version 0.5's partial window
+(``checks_sim_v05.csv``, seeds of ``sim_v05/grid.csv``) changes the limit of storage at a middle state of charge. This
 script holds no number of any system. Check R4 tokenizes this file and refuses any number literal
 beyond a tiny set. The limits already published on the pages are listed with a link and no new
 number.
@@ -28,7 +29,7 @@ import pandas as pd
 from besslib.io import figgener
 from besslib.sim.duty import GridDuty
 from besslib.soh import _core
-from besslib.soh.config import CapacityConfig
+from besslib.soh.config import CapacityConfig, config_hash
 
 from check_v02 import TAG, tag_file
 from sim_case_leak import MEMORY_DAYS
@@ -39,6 +40,7 @@ DOCS = ROOT / "docs"
 ALLOWED_NUMBERS = {"0", "1", "2", "100"}
 MISMATCH = "04_version_0_2.md#what-the-capacity-measures-and-what-the-checks-compare-it-with"
 BAND = f"{CapacityConfig().level * 100:g} %"
+WORDS = {"2": "two", "3": "three", "4": "four"}
 
 
 def check_r4() -> None:
@@ -131,7 +133,7 @@ def limit_charge_loss() -> dict:
         "readme": f"{found} Version 0.3's rule for W7 ({rule03['pass_if']}): {rule03['result']}.",
         "fixed": False,
         "rule": rule,
-        "status": "Open: published as measured; no fix in 0.3 or 0.4.",
+        "status": "Open: published as measured; no fix in 0.3, 0.4 or 0.5.",
         "systems": "synthetic packs",
         "files": "validation/results/checks_phase3.csv, validation/results/checks_v03.csv, validation/results/synthetic_phase3.csv",
     }
@@ -244,7 +246,8 @@ def limit_band() -> dict:
     readme = (
         f"On {len(table)} synthetic packs the monthly {BAND} band held the charge between the stops at the date in {at_date} of "
         f"{total} month ends ({at_date / total * 100:.0f} %). It held the capacity between the rest voltages it reports in "
-        f"{ref_held} of {ref_total} ({ref_held / ref_total * 100:.0f} %), against a truth chosen after the first results."
+        f"{ref_held} of {ref_total} ({ref_held / ref_total * 100:.0f} %), against a truth chosen after the first results. "
+        + fade_rate_short()
     )
     settings = ("D0", "D50", "D100", "D157")
     shares = [float(grab(r"\(([\d.]+)%\)", sim_row("T6b", d)["result"])[0]) for d in settings]
@@ -273,37 +276,104 @@ def limit_band() -> dict:
     }
 
 
+def sim5_row(check: str, setting: str) -> pd.Series:
+    """One row of version 0.5's judged simulator checks (case 5; seeds of ``sim_v05/grid.csv``)."""
+    table = pd.read_csv(RESULTS / "checks_sim_v05.csv", keep_default_na=False)
+    row = table[(table["check"] == check) & (table["what"].str.split(":").str[0] == setting)]
+    if len(row) != 1:
+        sys.exit(f"make_limits: checks_sim_v05.csv has {len(row)} rows for {check} {setting}")
+    return row.iloc[0]
+
+
+def pw_numbers(result: str) -> dict:
+    """The partial window's numbers in a T5c, T5c-cal or T5e result."""
+    held, n, share = grab(r"^(\d+) of (\d+) \(([\d.]+)%\)", result)
+    mean, limit = grab(r"mean error ([+-][\d.]+) % of the truth, limit \+-([\d.]+)", result)
+    width = grab(r"median full width ([\d.]+) points", result)[0]
+    return {"held": held, "n": n, "share": share, "mean": mean, "limit": limit, "width": width}
+
+
 def limit_partial_windows() -> dict:
     kinds = (("nmc", "NMC"), ("lfp", "LFP"), ("string", "the string"))
-    refused = [sim_row("T5a-L", f"{k}-never") for k, _ in kinds]
-    wrong = [sim_row("T5a", f"{k}-never") for k, _ in kinds]
-    if not all(r["passed"] == "True" for r in refused):
-        sys.exit("make_limits: the refusal with limits did not pass on every pack: write the limit again")
+    grid = pd.read_csv(RESULTS / "sim_v05" / "grid.csv", usecols=["setting", "seed", "capacity_config_hash"], dtype={"capacity_config_hash": str})
+    if set(grid["capacity_config_hash"]) != {config_hash(CapacityConfig())}:
+        sys.exit(f"make_limits: sim_v05/grid.csv comes from {sorted(set(grid['capacity_config_hash']))}, not today's settings")
+    seeds = f"{grid['seed'].min()}-{grid['seed'].max()}"
+    packs = grid.groupby("setting")["seed"].nunique()
+    if packs.nunique() != 1:
+        sys.exit("make_limits: the settings of sim_v05/grid.csv have different numbers of packs")
+    t5c = sim5_row("T5c", "nmc-never")
+    c = pw_numbers(t5c["result"])
+    refused = [sim5_row("T5d", f"{k}-never") for k in ("lfp", "string")]
+    refused += [sim5_row("T5d-cal", f"{k}-{d}") for k in ("lfp", "string") for d in ("7", "30")]
+    limits_only = [sim5_row("T5a-L", f"{k}-never") for k, _ in kinds]
+    wrong = [sim5_row("T5a", f"{k}-never") for k, _ in kinds]
+    if not all(r["passed"] == "True" for r in refused + limits_only):
+        sys.exit("make_limits: a refusal did not pass on every pack: write the limit again")
+    if t5c["passed"] != "False":
+        sys.exit("make_limits: T5c no longer fails: write the limit again")
+    every = {head(r["result"]).split(" packs")[0] for r in refused + limits_only}
+    if len(every) != 1:
+        sys.exit(f"make_limits: the refusals do not all hold on the same count of packs: {every}")
+    held, of = grab(r"^(\d+) of (\d+)$", every.pop())
+    if held != of:
+        sys.exit("make_limits: a refusal did not hold on every pack: write the limit again")
+    every = held
     pattern = r"the estimate is a median ([\d.]+)% of the true capacity"
-    share = ", ".join(f"{grab(pattern, r['result'])[0]} % ({name})"
-                      for r, (_, name) in zip(wrong, kinds))
+    share = ", ".join(f"{grab(pattern, r['result'])[0]} % ({name})" for r, (_, name) in zip(wrong, kinds))
+    off = []
+    for r in table_rows("T5e", "nmc-never"):
+        mv = grab(r"curve given (\d+) mV too high", r["what"])[0]
+        off.append((int(mv), pw_numbers(r["result"])["share"]))
+    off.sort()
+    first, *rest = off
+    t5e = f"{first[0]} mV too high, the band holds {first[1]} %" + "".join(f"; {mv} mV, {sh} %" for mv, sh in rest)
+    nmc = [pw_numbers(sim5_row("T5c", "nmc-never")["result"])]
+    nmc += [pw_numbers(sim5_row("T5c-cal", f"nmc-{d}")["result"]) for d in ("7", "30")]
+    means = [float(x["mean"]) for x in nmc]
+    outside = [abs(float(x["mean"])) > float(x["limit"]) for x in nmc]
+    if min(means) <= 0 or not all(outside):
+        sys.exit("make_limits: the NMC mean errors are no longer all positive and outside their limits: write the status again")
+    rule = t5c["pass_if"].split(" of zero")[0]
     text = (
-        "Do not use the capacity (A1) on storage that works at a middle state of charge unless the pack's documented voltage "
-        "limits are given (`PackSpec.voltage_max_v`, `voltage_min_v`). With them, version 0.3 refuses: on simulated packs cycled "
-        f"daily between {GridDuty.cycle_low * 100:g} and {GridDuty.cycle_high * 100:g} % and never charged full, "
-        f"{head(refused[0]['result'])}, for NMC, LFP and the string. Without them it still takes the edges of the daily window for "
-        f"full and empty and reports a median {share} of the true capacity, with the status `estimated` and the label \"full and "
-        "empty are the ends of the observed window; not checked against voltage limits\"."
+        f"On simulated packs cycled daily between {GridDuty.cycle_low * 100:g} and {GridDuty.cycle_high * 100:g} % and never "
+        f"charged full ({packs.iloc[0]} new packs per setting, seeds {seeds}): with the cell curve given, the NMC band holds the true "
+        f"capacity at {head(t5c['result'])} month ends after the first year, median full width {c['width']} points of nominal, but its "
+        f"mean error, {c['mean']} % of the truth, lies outside its limit ±{c['limit']} (check T5c, rule {rule}: fail). LFP and the "
+        f"string are refused, on {every} of {every} packs in every setting: their curve is too flat for its hysteresis. With only the "
+        f"voltage limits (`PackSpec.voltage_max_v`, `voltage_min_v`) it refuses, on {every} of {every} packs. With neither it still "
+        f"takes the edges of the daily window for full and empty and reports a median {share} of the true capacity, with the status "
+        "`estimated` and the label \"full and empty are the ends of the observed window; not checked against voltage limits\". A "
+        f"curve given wrong is a bias neither the band nor the refusals see: {t5e} (check T5e, information)."
     )
     return {
-        "title": "Storage at a middle state of charge gets a wrong capacity without the pack's voltage limits",
+        "title": "Storage at a middle state of charge needs the pack's cell curve; on NMC the mean error fails its check",
         "short": "partial windows",
-        "what": "Systems without regular full cycles need the partial-window form of the capacity fit (Plett's form). Version 0.3 "
-                "refuses such storage when the pack's voltage limits are given; it cannot recognise it without them.",
+        "what": "Systems without regular full cycles need the partial-window form of the capacity fit: the change of state of charge "
+                "between two rests, read from their relaxed voltages on the cell's open-circuit curve, against the charge counted "
+                "between them. Version 0.5 has it, where the pack's documents give the curve and its hysteresis (`PackSpec.ocv_curve`, "
+                "`ocv_hysteresis_v`). The capacity it reports is the capacity between state of charge 0 and 1 of that curve.",
         "found": text,
         "readme": text,
         "fixed": False,
-        "rule": "The A1 estimate over the true capacity and the refusals, per setting, in case 5 of the pack simulator "
-                "([page](05_simulator.md#version-03-on-new-seeds)).",
-        "status": "Partly fixed: the refusal with documented limits is built; the partial-window form is not.",
+        "rule": f"T5c, WP, T5d, T5d-cal, T5e, T5a and T5a-L in case 5 of the pack simulator, judged once on seeds {seeds} "
+                "([version 0.5 page](08_version_0_5.md)).",
+        "status": "Partly fixed: the partial-window form is built for a documented curve; it ships with T5c's failure published as "
+                  f"measured. The mean error is positive in every NMC setting of the judged run ({min(means):+.3f} to {max(means):+.3f} % "
+                  f"of the truth, outside its limit in all {WORDS.get(str(len(nmc)), str(len(nmc)))}); its source is not diagnosed. A diagnosis on development seeds "
+                  "is planned for version 0.6.",
         "systems": "simulated packs",
-        "files": "validation/results/checks_sim_v03.csv, validation/results/sim_v03/grid.csv",
+        "files": "validation/results/checks_sim_v05.csv, validation/results/sim_v05/grid.csv",
     }
+
+
+def table_rows(check: str, setting: str) -> list[pd.Series]:
+    """Every row of one check and setting in ``checks_sim_v05.csv`` (T5e has one per offset)."""
+    table = pd.read_csv(RESULTS / "checks_sim_v05.csv", keep_default_na=False)
+    rows = table[(table["check"] == check) & (table["what"].str.split(":").str[0] == setting)]
+    if not len(rows):
+        sys.exit(f"make_limits: checks_sim_v05.csv has no {check} row for {setting}")
+    return [r for _, r in rows.iterrows()]
 
 
 def limit_a4_lag() -> dict:
@@ -321,7 +391,7 @@ def limit_a4_lag() -> dict:
         "fixed": False,
         "rule": "T3a of the pack simulator, case 3, and the four-setting diagnosis `validation/diag_a4_band.py` "
                 "([page](05_simulator.md#version-03-on-new-seeds)).",
-        "status": "Open: published as measured; no fix in 0.3 or 0.4.",
+        "status": "Open: published as measured; no fix in 0.3, 0.4 or 0.5.",
         "systems": "simulated packs",
         "files": "validation/results/checks_sim_v03.csv, validation/results/diag_a4_band.csv",
     }
@@ -346,6 +416,17 @@ def fade_rate_too() -> str:
             f"release 0.2.0's (check W-fade, {cap['result']}). It does not hold the fade of the charge between the BMS stops: "
             f"{v6_held} of {v6_n} ({v6_share} %; check V6, rule {v6['pass_if']}, {v6['result']}). No band term for that "
             "quantity is planned.")
+
+
+def fade_rate_short() -> str:
+    """The README's sentence on the fade rate under limit 1 (D123 Q5c): V6' and V6, as ``fade_rate_too``."""
+    table = pd.read_csv(RESULTS / "checks_phase2.csv", keep_default_na=False)
+    prime = table[table["check"] == "V6'"].iloc[0]
+    held, n, share = grab(r"in (\d+) of (\d+) \(([\d.]+)%\)", prime["value"])
+    coverage = pd.read_csv(RESULTS / "synthetic_coverage.csv")
+    v6_held, v6_n = int(coverage["held"].astype(bool).sum()), len(coverage)
+    return (f"The fade rate's band holds the fade of the capacity between the rest voltages ({held} of {n} new packs, {share} %), "
+            f"not the fade of the charge between the stops ({v6_held} of {v6_n}, {v6_held / v6_n * 100:.1f} %).")
 
 
 def check_name(check: str, scope: str) -> str:
@@ -416,12 +497,12 @@ def main() -> None:
         return ["- **File:** " + ", ".join(f"`{name}`" for name in f["files"].split(", "))] if f["files"] else []
 
     lines = [
-        "# Known limits of version 0.4",
+        "# Known limits of version 0.5",
         "",
         "Every number on this page is written by `validation/make_limits.py` from the result files, today's and those of "
         f"release {TAG.lstrip('v')} (tag `{TAG}`).",
         "",
-        "## Open in version 0.4",
+        "## Open in version 0.5",
         "",
     ]
     for k, f in enumerate(still, start=1):

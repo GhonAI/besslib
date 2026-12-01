@@ -59,6 +59,7 @@ FROZEN = {"capacity": config_hash(CapacityConfig()), "record": config_hash(Recor
 V0_1 = {"capacity": config_hash(CapacityConfig().v0_1()), "record": config_hash(RecordConfig().v0_1())}  # release 0.1.0
 V0_2 = {"capacity": config_hash(CapacityConfig().v0_2()), "record": config_hash(RecordConfig().v0_2())}  # release 0.2.0
 V0_3 = {"capacity": config_hash(CapacityConfig().v0_3()), "record": config_hash(RecordConfig().v0_3())}  # release 0.3.0
+V0_4 = {"capacity": config_hash(CapacityConfig().v0_4()), "record": config_hash(RecordConfig().v0_4())}  # release 0.4.0
 NOT_RUN = "not run"
 NOT_POSSIBLE_CHECK = "not possible"  # a check whose rule says so when its references are too few (W3)
 NOT_POSSIBLE = "not possible from this data: "
@@ -628,7 +629,8 @@ def verdict_block(ctx: dict) -> list[str]:
         f"`{ctx['hashes']['record']}`, frozen on the development systems {ids_text(DEVELOPMENT)} and on synthetic packs "
         f"before the held-out systems were run at them. They had been run before, at the settings of releases 0.1.0 "
         f"(capacity `{V0_1['capacity']}`, record `{V0_1['record']}`), 0.2.0 (capacity `{V0_2['capacity']}`, record "
-        f"`{V0_2['record']}`) and 0.3.0 (capacity `{V0_3['capacity']}`, record `{V0_3['record']}`).",
+        f"`{V0_2['record']}`), 0.3.0 (capacity `{V0_3['capacity']}`, record `{V0_3['record']}`) and 0.4.0 (capacity "
+        f"`{V0_4['capacity']}`, record `{V0_4['record']}`).",
         f"- **Held-out records:** {len(held)} of {len(HELD_OUT)}"
         + (f" (not run: {ids_text([s for s in HELD_OUT if s not in held])})." if len(held) < len(HELD_OUT) else "."),
         f"- **Passed:** {', '.join(k for k in order if word[k] == 'pass') or 'none'}. "
@@ -1190,14 +1192,34 @@ def settings_block(ctx: dict) -> list[str]:
     ]
 
 
+def no_data_numbers() -> tuple[int, int, int]:
+    """Version 0.5's refusal of a month without data on the field systems: month ends and systems
+    (``diag_estimated_no_data.csv``), and the systems whose A4 year-end values moved (F2's note, ``checks_v05.csv``)."""
+    diag = pd.read_csv(RESULTS / "diag_estimated_no_data.csv", dtype={"system": str})
+    every = diag[diag["system"] == "all"].iloc[0]
+    f2 = pd.read_csv(RESULTS / "checks_v05.csv", keep_default_na=False)
+    f2 = f2[f2["check"] == "F2"].iloc[0]
+    if f"settings {config_hash(CapacityConfig())}" not in f2["note"]:
+        raise SystemExit("checks_v05.csv: F2 is not judged at today's settings: run check_v05.py --f2 again")
+    if f2["result"] != "pass" or not f2["value"].startswith(f"{int(every['estimated_without_data'])} month ends changed"):
+        raise SystemExit("checks_v05.csv: F2 does not show the month ends of diag_estimated_no_data.csv: write the sentence again")
+    moved = sorted(set(re.findall(r"(\d\d) record \(\d+ A4 values\)", f2["note"])))
+    return int(every["estimated_without_data"]), int(every["systems_affected"]), len(moved)
+
+
 def version_block(ctx: dict) -> list[str]:
+    months, systems, a4 = no_data_numbers()
     return [
         "Version 0.2 changed the capacity fit (rest-voltage terms, a trend, the band's forgetting, plausibility rules) "
         "and made A2 follow A5 ([version 0.2 page](04_version_0_2.md)). Version 0.3 adds a quadratic term at each end of "
         "the fit, takes the time of a pair between the moments its rests are read, and refuses a capacity whose levels "
         "are not the pack's ([version 0.3 page](06_version_0_3.md)). Version 0.4 adds the current sensor's gain error to "
-        "the fade rate's band and changes no field of the record. The held-out systems were seen at the settings of releases "
-        "0.1.0, 0.2.0 and 0.3.0 before. What changed, and every check before and after, is on the [version 0.4 page](07_version_0_4.md).",
+        "the fade rate's band and changes no field of the record ([version 0.4 page](07_version_0_4.md)). Version 0.5 reads "
+        "A1 from rests on the pack's documented cell curve where one is given (no field system's documents give one, so no "
+        f"field record changes by it), and refuses a month without data: {months} month ends on {systems} field systems, and "
+        f"A4's year-end values move on {a4} systems, because a month without data no longer gives a value. The held-out systems "
+        "were seen at the settings of releases 0.1.0, 0.2.0, 0.3.0 and 0.4.0 before. What changed, and every check before "
+        "and after, is on the [version 0.5 page](08_version_0_5.md).",
     ]
 
 

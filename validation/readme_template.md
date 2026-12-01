@@ -5,8 +5,7 @@
 State of health from battery storage operating data — with confidence bands, in the fields of the
 EU Battery Regulation (2023/1542, Annex VII) — and a pack simulator that tests it, and your BMS or
 energy-management code, against a known truth. Checked on field data only on home storage that reaches full and
-empty regularly. On mid-state-of-charge duty it refuses when the pack's voltage limits are given; without them it
-reads about half the true capacity ({{t5a_share}}, simulated packs).
+empty regularly. {{opening_mid_soc}}
 
 **Version {{version}}, {{release_date}}.** It computes the Annex VII parameters; it does not certify them. It is not a
 compliance certificate and not legal advice.
@@ -68,11 +67,12 @@ filled in silently.
 Thresholds were tuned on {{n_development}} development systems and frozen. The results below come from the
 {{n_heldout}} held-out systems and from synthetic packs with a known truth. The held-out systems were run once at the
 settings of releases {{seen_releases}} and once more at the settings of this version. The capacity plausibility
-rules and the power-capability rule of version {{rules_version}} were found on them; the changes of versions {{simulator_versions}} were found on the
+rules and the power-capability rule of version {{rules_version}} were found on them, and version {{no_data_version}}'s refusal of a month without
+data on the published tables of all {{n_systems}} systems; the other changes of versions {{simulator_versions}} were found on the
 pack simulator and on synthetic packs. What changed, with every check before and after: {{version_page_link}}. A failed check is published as
 failed, with its reason.
 
-Configuration hashes: capacity `{{capacity_hash}}`, record `{{record_hash}}`. Every result file carries them.
+{{hashes_line}}
 
 **Capacity** ([page]({{url:docs/02_capacity_validation.md}}); the reference tests: [page]({{url:docs/01_reference.md}}))
 

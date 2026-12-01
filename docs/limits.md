@@ -1,8 +1,8 @@
-# Known limits of version 0.4
+# Known limits of version 0.5
 
 Every number on this page is written by `validation/make_limits.py` from the result files, today's and those of release 0.1.0 (tag `v0.1.0`).
 
-## Open in version 0.4
+## Open in version 0.5
 
 ### 1. The capacity band does not hold the charge between the BMS stops
 
@@ -19,15 +19,15 @@ Every number on this page is written by `validation/make_limits.py` from the res
 - **The number:** The band held the true drain in 182 of 200 packs (91 %). The estimate is off by -0.08 mA on average (standard deviation 0.17 mA) on a true drain of 50 mA, just outside ±0.02 (2 sd/√200): a small bias remains. Release 0.1.0: the band held 87 of 200; +4.43 mA on average (standard deviation 2.34 mA); 194 of 200 packs read above the truth.
 - **The rule that found it:** W7 row, synthetic packs: the band's share, and the mean and the standard deviation of the error (`w7_error_ma`) against the true drain (`w7_truth_ma`); version 0.3's rule adds the mean clause (85-95 % and mean error within 2 sd / sqrt(n) of zero: fail).
 - **File:** `validation/results/checks_phase3.csv`, `validation/results/checks_v03.csv`, `validation/results/synthetic_phase3.csv`
-- **Status:** Open: published as measured; no fix in 0.3 or 0.4.
+- **Status:** Open: published as measured; no fix in 0.3, 0.4 or 0.5.
 
-### 3. Storage at a middle state of charge gets a wrong capacity without the pack's voltage limits
+### 3. Storage at a middle state of charge needs the pack's cell curve; on NMC the mean error fails its check
 
-- **What:** Systems without regular full cycles need the partial-window form of the capacity fit (Plett's form). Version 0.3 refuses such storage when the pack's voltage limits are given; it cannot recognise it without them.
-- **The number:** Do not use the capacity (A1) on storage that works at a middle state of charge unless the pack's documented voltage limits are given (`PackSpec.voltage_max_v`, `voltage_min_v`). With them, version 0.3 refuses: on simulated packs cycled daily between 25 and 75 % and never charged full, 200 of 200 packs with 0 estimated month ends and every reason 'not possible from this data', for NMC, LFP and the string. Without them it still takes the edges of the daily window for full and empty and reports a median 51.8 % (NMC), 51.0 % (LFP), 51.0 % (the string) of the true capacity, with the status `estimated` and the label "full and empty are the ends of the observed window; not checked against voltage limits".
-- **The rule that found it:** The A1 estimate over the true capacity and the refusals, per setting, in case 5 of the pack simulator ([page](05_simulator.md#version-03-on-new-seeds)).
-- **File:** `validation/results/checks_sim_v03.csv`, `validation/results/sim_v03/grid.csv`
-- **Status:** Partly fixed: the refusal with documented limits is built; the partial-window form is not.
+- **What:** Systems without regular full cycles need the partial-window form of the capacity fit: the change of state of charge between two rests, read from their relaxed voltages on the cell's open-circuit curve, against the charge counted between them. Version 0.5 has it, where the pack's documents give the curve and its hysteresis (`PackSpec.ocv_curve`, `ocv_hysteresis_v`). The capacity it reports is the capacity between state of charge 0 and 1 of that curve.
+- **The number:** On simulated packs cycled daily between 25 and 75 % and never charged full (200 new packs per setting, seeds 4000-4199): with the cell curve given, the NMC band holds the true capacity at 4416 of 4800 (92.0%) month ends after the first year, median full width 1.06 points of nominal, but its mean error, +0.063 % of the truth, lies outside its limit ±0.051 (check T5c, rule 85-95 % and mean error within 2 sd / sqrt(n): fail). LFP and the string are refused, on 200 of 200 packs in every setting: their curve is too flat for its hysteresis. With only the voltage limits (`PackSpec.voltage_max_v`, `voltage_min_v`) it refuses, on 200 of 200 packs. With neither it still takes the edges of the daily window for full and empty and reports a median 51.9 % (NMC), 51.0 % (LFP), 50.9 % (the string) of the true capacity, with the status `estimated` and the label "full and empty are the ends of the observed window; not checked against voltage limits". A curve given wrong is a bias neither the band nor the refusals see: 5 mV too high, the band holds 79.9 %; 10 mV, 54.8 % (check T5e, information).
+- **The rule that found it:** T5c, WP, T5d, T5d-cal, T5e, T5a and T5a-L in case 5 of the pack simulator, judged once on seeds 4000-4199 ([version 0.5 page](08_version_0_5.md)).
+- **File:** `validation/results/checks_sim_v05.csv`, `validation/results/sim_v05/grid.csv`
+- **Status:** Partly fixed: the partial-window form is built for a documented curve; it ships with T5c's failure published as measured. The mean error is positive in every NMC setting of the judged run (+0.063 to +0.129 % of the truth, outside its limit in all three); its source is not diagnosed. A diagnosis on development seeds is planned for version 0.6.
 
 ### 4. Apparent charge loss (A4) trails a new leak
 
@@ -35,7 +35,7 @@ Every number on this page is written by `validation/make_limits.py` from the res
 - **The number:** On simulated packs with a cell leak the A4 band holds the true apparent charge loss at 3424 of 3549 (96.5%) month ends without a leak, 1869 of 3574 (52.3%) at 5 mA and 1033 of 3590 (28.8%) at 15 mA, before the onset and from 180 days after it. Version 0.3's band is narrower; the estimate weighs its history with a 180-day memory, so after a new leak it trails the change and the band no longer covers it.
 - **The rule that found it:** T3a of the pack simulator, case 3, and the four-setting diagnosis `validation/diag_a4_band.py` ([page](05_simulator.md#version-03-on-new-seeds)).
 - **File:** `validation/results/checks_sim_v03.csv`, `validation/results/diag_a4_band.csv`
-- **Status:** Open: published as measured; no fix in 0.3 or 0.4.
+- **Status:** Open: published as measured; no fix in 0.3, 0.4 or 0.5.
 
 ## Fixed in version 0.2
 

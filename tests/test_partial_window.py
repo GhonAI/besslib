@@ -485,6 +485,7 @@ def test_the_record_names_the_curve():
 
     assert "state of charge 0 and 1 of the cell curve" in record._A1_LABELS["curve"]
     assert "documented hysteresis" in record._METHODS["A1 curve"] and "voltage sensors' gain" in record._METHODS["A1 curve"]
+    assert "too close together in state of charge for their uncertainty" in record._METHODS["A1 curve"]
 
 
 # --- the saved vectors of version 0.5 (for A3) -------------------------------------------------

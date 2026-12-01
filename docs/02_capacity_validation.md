@@ -4,12 +4,12 @@ Written by `validation/make_capacity_doc.py` from `validation/results/`. No numb
 
 besslib estimates the capacity between two stated rest voltages of a home storage system from its daily operation, with a 90 % band, and
 compares it with the field capacity tests measured again on the reference page ([`01_reference.md`](01_reference.md)). The settings were
-tuned on the 7 development systems, then frozen. The 14 held-out systems were run at the settings of releases 0.1.0, 0.2.0 and 0.3.0, then once at these ([what changed](07_version_0_4.md)).
+tuned on the 7 development systems, then frozen. The 14 held-out systems were run at the settings of releases 0.1.0, 0.2.0, 0.3.0 and 0.4.0, then once at these ([what changed](08_version_0_5.md)).
 The headline comes from held-out systems only.
 
 ## Result
 
-- **Configuration:** `afc2e725349e`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at it. They had been run before, at the settings of releases 0.1.0 (`109e9eb1efa5`), 0.2.0 (`b3959941c19b`) and 0.3.0 (`b30137b3f868`).
+- **Configuration:** `4ebced5cfc81`, frozen on the development systems 01, 04, 07, 11, 14, 17 and 19 and on synthetic packs before the held-out systems were run at it. They had been run before, at the settings of releases 0.1.0 (`109e9eb1efa5`), 0.2.0 (`b3959941c19b`), 0.3.0 (`b30137b3f868`) and 0.4.0 (`afc2e725349e`).
 - **Held-out systems with results:** 14 of 14.
 - **Checks passed:** V2, V5 LMO/NMC, V6', W-fade, V7, V8. **Failed:** V3, V4, V5 NMC, V5 LFP, V6.
   - V3 failed: median absolute error infinite (5 of 10 tests without an estimate) (rule <= 5 points, bias shown); median error +4.62 points; 5 of the 5 estimates read above the test.
@@ -297,7 +297,7 @@ The month bootstrap resamples whole calendar months of pairs; it also keeps any 
 (temperature, season, operation) that the band does not model. The two are shown side by side, not merged.
 Held-out systems: the bootstrap interval is wider than the band in 10 of 12 (median ratio 1.20, largest 2.66 on system 05).
 Development systems: the bootstrap interval is wider than the band in 7 of 7 (median ratio 1.58, largest 2.20 on system 17).
-Where the bootstrap is much wider, the band understates the uncertainty of the rate.
+Where the bootstrap is much wider, the band understates the scatter part of the rate's uncertainty. The bootstrap does not see the current sensor's gain error, which the band carries since version 0.4.
 
 Means per chemistry, against the paper's algorithm means (Figgener et al. 2024, Results):
 
@@ -397,7 +397,7 @@ Rest-anchored coulomb counting, after Figgener et al. (2024, Supplementary Metho
 
 When a step is not possible, the output says `not possible from this data` with the reason, and gives no value.
 
-Settings (`CapacityConfig()`, hash `afc2e725349e`):
+Settings (`CapacityConfig()`, hash `4ebced5cfc81`):
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -435,10 +435,15 @@ Settings (`CapacityConfig()`, hash `afc2e725349e`):
 | `above_full_share` | 0.1 |  |
 | `limits_share` | 0.25 |  |
 | `fade_gain_term` | True | the same gain error, added to the fade rate's band too (version 0.4) |
+| `partial_window` | True | with a cell curve in the pack's documents: pairs of any two consecutive rests, each read on the curve (version 0.5) |
+| `voltage_gain_error` | 0.0025 | voltage meter gain error, added to the band of the partial window (version 0.5) |
+| `pw_soc_sigma_max` | 0.04 | partial window: largest state-of-charge uncertainty of a rest it uses (version 0.5) |
+| `refuse_no_data` | True | a month without data gives `not possible` (version 0.5) |
+| `pw_resolution` | True | partial window: refuse where the read changes of state of charge do not spread beyond their own uncertainty (version 0.5) |
 
 ## How the settings were fixed
 
-The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md).
+The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md); version 0.5: [version 0.5 page](08_version_0_5.md).
 
 - **Grid search** (27 settings: current threshold C/50, C/100, C/200; minimum rest duration, min 10, 20, 40; memory time, days 30, 90, 180). Rule: the lowest median
   absolute error among the settings whose 90 % band holds at least 80 % of the development tests;
@@ -462,27 +467,27 @@ Field tests in that first year: 8 (05/1, 06/1, 10/1, 11/1, 12/1, 15/1, 17/1, 20/
 
 | System | Set | Months with data | Estimated | Before the first pair | too few full-empty pairs | too few same-kind pairs | no full-empty pair within the memory time | no positive variance for the band | After the last pair | Estimated month ends without data that month | Median band width, points |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 01 | development | 80 | 65 (81%) | 12 | 0 | 0 | 1 | 0 | 2 | 4 | 1.0 |
-| 02 | held-out | 76 | 63 (83%) | 13 | 0 | 0 | 0 | 0 | 0 | 6 | 1.0 |
-| 03 | held-out | 71 | 56 (79%) | 12 | 0 | 0 | 0 | 2 | 1 | 6 | 0.9 |
-| 04 | development | 69 | 55 (80%) | 12 | 0 | 1 | 0 | 1 | 0 | 7 | 1.1 |
-| 05 | held-out | 57 | 42 (74%) | 12 | 1 | 0 | 1 | 0 | 1 | 5 | 0.9 |
-| 06 | held-out | 66 | 51 (77%) | 12 | 0 | 0 | 2 | 0 | 1 | 7 | 0.9 |
-| 07 | development | 76 | 43 (57%) | 12 | 17 | 0 | 1 | 2 | 1 | 2 | 2.5 |
-| 08 | held-out | 72 | 47 (65%) | 13 | 8 | 0 | 3 | 0 | 1 | 2 | 1.8 |
-| 09 | held-out | 70 | 33 (47%) | 10 | 9 | 0 | 2 | 0 | 1 | 3 | 2.1 |
-| 10 | held-out | 66 | 43 (65%) | 12 | 8 | 0 | 2 | 0 | 1 | 3 | 2.5 |
+| 01 | development | 80 | 65 (81%) | 12 | 0 | 0 | 1 | 0 | 2 | 0 | 1.0 |
+| 02 | held-out | 76 | 63 (83%) | 13 | 0 | 0 | 0 | 0 | 0 | 0 | 0.9 |
+| 03 | held-out | 71 | 56 (79%) | 12 | 0 | 0 | 0 | 2 | 1 | 0 | 0.9 |
+| 04 | development | 69 | 55 (80%) | 12 | 0 | 1 | 0 | 1 | 0 | 0 | 1.0 |
+| 05 | held-out | 57 | 42 (74%) | 12 | 1 | 0 | 1 | 0 | 1 | 0 | 0.9 |
+| 06 | held-out | 66 | 51 (77%) | 12 | 0 | 0 | 2 | 0 | 1 | 0 | 0.9 |
+| 07 | development | 76 | 43 (57%) | 12 | 17 | 0 | 1 | 2 | 1 | 0 | 2.4 |
+| 08 | held-out | 72 | 47 (65%) | 13 | 8 | 0 | 3 | 0 | 1 | 0 | 1.7 |
+| 09 | held-out | 70 | 33 (47%) | 10 | 9 | 0 | 2 | 0 | 1 | 0 | 2.1 |
+| 10 | held-out | 66 | 43 (65%) | 12 | 8 | 0 | 2 | 0 | 1 | 0 | 2.7 |
 | 11 | development | 47 | 21 (45%) | 12 | 11 | 0 | 0 | 2 | 1 | 0 | 1.9 |
-| 12 | held-out | 43 | 22 (51%) | 12 | 9 | 0 | 0 | 0 | 0 | 1 | 2.0 |
+| 12 | held-out | 43 | 22 (51%) | 12 | 9 | 0 | 0 | 0 | 0 | 0 | 2.1 |
 | 13 | held-out | 42 | 28 (67%) | 12 | 1 | 0 | 0 | 0 | 1 | 0 | 0.7 |
 | 14 | development | 60 | 30 (50%) | 9 | 20 | 0 | 0 | 0 | 1 | 0 | 1.7 |
-| 15 | held-out | 66 | 32 (48%) | 11 | 22 | 0 | 0 | 0 | 1 | 3 | 5.7 |
+| 15 | held-out | 66 | 32 (48%) | 11 | 22 | 0 | 0 | 0 | 1 | 0 | 5.7 |
 | 16 | held-out | 47 | 32 (68%) | 13 | 1 | 0 | 0 | 0 | 1 | 0 | 1.0 |
 | 17 | development | 46 | 30 (65%) | 13 | 1 | 0 | 0 | 0 | 2 | 0 | 1.3 |
 | 18 | held-out | 34 | 5 (15%) | 11 | 17 | 0 | 0 | 0 | 1 | 0 | 36.1 |
-| 19 | development | 72 | 41 (57%) | 12 | 3 | 0 | 7 | 2 | 7 | 3 | 11.8 |
+| 19 | development | 72 | 41 (57%) | 12 | 3 | 0 | 7 | 2 | 7 | 0 | 11.9 |
 | 20 | held-out | 57 | 25 (44%) | 12 | 8 | 0 | 2 | 1 | 9 | 0 | 7.7 |
-| 21 | held-out | 52 | 24 (46%) | 11 | 13 | 0 | 1 | 0 | 1 | 4 | 6.2 |
+| 21 | held-out | 52 | 24 (46%) | 11 | 13 | 0 | 1 | 0 | 1 | 0 | 4.6 |
 
 Column names are short forms of the statuses: *too few full-empty pairs*: `not possible from this data: too few full-to-empty or empty-to-full pairs`; *too few same-kind pairs*: `not possible from this data: too few full-to-full or empty-to-empty pairs to fix the offset`; *no full-empty pair within the memory time*: `not possible from this data: no full-to-empty or empty-to-full pair within the memory time`; *no positive variance for the band*: `not possible from this data: the residuals give no positive variance for the band`.
 "Before the first pair" months lie before the levels exist or before the first pair after them.
@@ -491,9 +496,7 @@ band widens as they age, but no new measurement enters. The figures show these m
 
 **Tests without an estimate, by reason** (systems with results): not possible: no levels yet: 8; not possible: too few full-empty pairs: 6; not possible: no full-empty pair within the memory time: 1.
 This is the designed answer: where the operation gives too few full and empty rests, the output says so and gives no value.
-This version covers home storage that reaches full and empty regularly. Storage that works at a middle state of
-charge, or only in partial windows, is not covered, and version 0.2 does not refuse it: it reads the edges of the
-daily window as full and empty and gives too low a capacity ([limits](limits.md), [simulator](05_simulator.md)).
+This version covers home storage that reaches full and empty regularly. Storage that works at a middle state of charge, or only in partial windows, is read since version 0.5 only where the pack's documents give the cell curve (on simulated NMC packs its mean error fails its check), and refused where they give the voltage limits; with neither, it still reads the edges of the daily window as full and empty and gives too low a capacity, labelled on the record ([limits](limits.md), [version 0.5](08_version_0_5.md)).
 
 **The band is on the capacity between two rest voltages, not on the charge between the BMS stops.** The trend term
 reads the value at the date. On 200 synthetic packs the band held the capacity between the rest voltages at
@@ -542,7 +545,7 @@ reduced rest tables, test windows masked; the rebuilt pairs equal the run's in 2
 
 **Held because the band is wide:** the median band of the held-out estimates is 1.7 points; the widest bands among the held tests are 08/2 23.1 points (error -7.0); 06/3 22.6 points (error -9.0); 10/3 20.0 points (error -5.4). A test held by a wide band says little about accuracy.
 
-**Estimates above the nominal capacity** (month ends, highest value): 12 (18 of 23, up to 105.7 %; its highest field test 100.9 %); 19 (8 of 44, up to 108.5 %; its highest field test 93.9 %); 20 (4 of 25, up to 104.1 %; its highest field test 96.2 %); 21 (9 of 28, up to 106.8 %; its highest field test 96.5 %). On 19, 20 and 21 no field test reaches the nominal capacity.
+**Estimates above the nominal capacity** (month ends, highest value): 12 (17 of 22, up to 105.7 %; its highest field test 100.9 %); 19 (8 of 41, up to 108.5 %; its highest field test 93.9 %); 20 (4 of 25, up to 104.1 %; its highest field test 96.2 %); 21 (9 of 24, up to 106.8 %; its highest field test 96.5 %). On 19, 20 and 21 no field test reaches the nominal capacity.
 
 **Fade bands that include zero:** 10 (held-out, +0.60 [-1.69, +2.90]), 18 (held-out, -2.80 [-15.39, +9.78]), 19 (development, -1.00 [-2.63, +0.63]). On these records the fade is not resolved.
 
@@ -550,7 +553,7 @@ reduced rest tables, test windows masked; the rebuilt pairs equal the run's in 2
 
 **System 17: a capacity step after a data gap.** The data stop on 25 Jan 2022 and resume on 11 Feb 2022 (17 days). The monthly estimate around the gap, % of nominal: 89.5 (Jan 2022), 94.1 (Feb 2022), 97.2 (Mar 2022). The field tests move the same way: 17/3 read 89.2 %, 17/4 96.7 %. A straight line through a record with a step reads positive here: +2.64 points per year [+2.16, +3.12]. Cells do not gain capacity, so the step is in the usable capacity the system gives; the fade model has no term for a step.
 
-**System 19: high scatter.** Its median monthly band is 11.8 points wide, against 1.7 for the median of the other systems with results. The fade fit's reduced chi-square is 8.8. Its median end-of-discharge level is 3.168 V per cell; the other LFP systems: 14 2.973, 15 2.990, 16 3.010, 17 2.907, 18 3.100, 20 3.144, 21 3.165. That this stop lies on the flat part of the LFP voltage curve, where the edge voltage says little about the state of charge, is an observation from the development work that this page does not back with a number.
+**System 19: high scatter.** Its median monthly band is 11.9 points wide, against 1.7 for the median of the other systems with results. The fade fit's reduced chi-square is 8.8. Its median end-of-discharge level is 3.168 V per cell; the other LFP systems: 14 2.973, 15 2.990, 16 3.010, 17 2.907, 18 3.100, 20 3.144, 21 3.165. That this stop lies on the flat part of the LFP voltage curve, where the edge voltage says little about the state of charge, is an observation from the development work that this page does not back with a number.
 
 **System 11: its end-of-discharge level moves.** Over the record it ranges from 3.241 to 3.295 V per cell; the largest step between two quarters is +44 mV per cell, into 2021Q1 (quarterly medians 2020Q4 3.244, 2021Q1 3.288, 2021Q2 3.281). That the system's own software made this change, and how the usable capacity responds to it, is an observation from the development work that this page does not back with a number.
 
@@ -566,7 +569,7 @@ python validation/make_capacity_doc.py        # this page and its figures
 The 21 system archives together are 21 GB (sizes from the Zenodo record, `validation/results/zenodo_files.json`). `run_capacity.py` reduces each held-out archive to its rest candidates and
 then deletes it. The tuning and the settings studies are rebuilt with `tune_capacity.py`, `edge_tolerance.py`,
 `level_window.py` and `synthetic_coverage.py` (V6) in `validation/`.
-Every result row carries the configuration hash; this page refuses to build from results of any hash other than `afc2e725349e`.
+Every result row carries the configuration hash; this page refuses to build from results of any hash other than `4ebced5cfc81`.
 
 ## Source and credit
 

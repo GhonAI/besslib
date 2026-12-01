@@ -103,8 +103,9 @@ _METHODS = {
     "A1 curve": (  # version 0.5, partial_window with PackSpec.ocv_curve
         "change of state of charge between consecutive rests, each read from its relaxed voltage on the cell curve "
         f"of the pack's documents, against the charge counted between them, fitted with the offset current ({_FIGGENER}); "
-        "rests where the curve is too flat for its documented hysteresis are left out; band with the current and the "
-        "voltage sensors' gain errors"
+        "rests where the curve is too flat for its documented hysteresis are left out, and a date is refused where the rests "
+        "read lie too close together in state of charge for their uncertainty; band with the current and the voltage "
+        "sensors' gain errors"
     ),
     "A2": f"ratio of the resistance on the first day to the resistance at the date, from {_RESISTANCE}; no power test",
     "A3": (

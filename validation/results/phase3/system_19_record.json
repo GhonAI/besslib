@@ -1,6 +1,6 @@
 {
  "annex_vii_version": "Regulation (EU) 2023/1542, Annex VII, consolidated version of 31 July 2025",
- "capacity_config_hash": "afc2e725349e",
+ "capacity_config_hash": "4ebced5cfc81",
  "data_credit": "Data: Figgener, J. et al., Data for: Multi-year field measurements of home storage systems and their use in capacity estimation, Zenodo (2024), https://doi.org/10.5281/zenodo.12091223, licence CC BY 4.0.",
  "date": "2022-03-20T01:00:27",
  "fields": [
@@ -84,13 +84,13 @@
     "evolution": {
      "config_hash": "d49cbfdcd5b6",
      "dof": 4.0,
-     "intercept_ma": 634.9848,
+     "intercept_ma": 637.16444,
      "n_years": 6,
-     "slope_ma_per_year": -64.155796,
-     "slope_ma_per_year_high": 11.964238,
-     "slope_ma_per_year_low": -140.27583,
-     "slope_sigma_ma_per_year": 35.738195,
-     "span_years": 4.1615332,
+     "slope_ma_per_year": -65.187359,
+     "slope_ma_per_year_high": 11.279442,
+     "slope_ma_per_year_low": -141.65416,
+     "slope_sigma_ma_per_year": 35.900995,
+     "span_years": 4.0848734,
      "status": "estimated",
      "t0": "2016-12-31T00:00:00"
     },
@@ -147,11 +147,11 @@
      },
      {
       "charge_loss_ma": 414.45606,
-      "charge_loss_ma_high": 456.63132,
-      "charge_loss_ma_low": 372.28081,
-      "charge_loss_sigma_ma": 23.731315,
-      "n_pairs": 36.770868,
-      "time": "2021-02-28T00:00:00",
+      "charge_loss_ma_high": 455.38025,
+      "charge_loss_ma_low": 373.53187,
+      "charge_loss_sigma_ma": 23.339323,
+      "n_pairs": 42.959656,
+      "time": "2021-01-31T00:00:00",
       "year": 2021
      }
     ]

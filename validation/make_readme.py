@@ -38,7 +38,7 @@ import pandas as pd
 
 import besslib
 from besslib.io import figgener
-from besslib.soh import annex_vii
+from besslib.soh import _core, annex_vii
 from besslib.soh.config import CapacityConfig, RecordConfig, config_hash
 
 from make_reference_doc import GRID, INK, INK2, MUTED, SURFACE  # noqa: F401  (also sets the plot style)
@@ -52,11 +52,12 @@ IMG = ROOT / "docs" / "img"
 TEMPLATE = ROOT / "validation" / "readme_template.md"
 PNG = {"Software": None}  # no version stamp: two runs give the same bytes
 SAMPLE_SYSTEM = 5
-VERSION_PAGE = ("0.4", "docs/07_version_0_4.md")  # the version page: what this version changed, every check before and after
-TAG = "v0.3.0"  # the previous release: the version sentence compares with its files
-SEEN = ("v0.1.0", "v0.2.0", "v0.3.0")  # the releases whose settings ran on the held-out systems before this version
+VERSION_PAGE = ("0.5", "docs/08_version_0_5.md")  # the version page: what this version changed, every check before and after
+TAG = "v0.4.0"  # the previous release: the version sentence compares with its files
+SEEN = ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0")  # the releases whose settings ran on the held-out systems before this version
 FIXED_IN = "0.2"  # the version that fixed the limits listed as fixed, and found the plausibility and power-capability rules
-SIMULATOR_VERSIONS = ("0.3", "0.4")  # the versions whose changes were found on the pack simulator and on synthetic packs
+SIMULATOR_VERSIONS = ("0.3", "0.5")  # the first and last versions whose changes were found on the pack simulator and synthetic packs
+NO_DATA_VERSION = "0.5"  # the version whose refusal of a month without data was found on the published field tables
 LOOK = {2: "third", 3: "fourth", 4: "fifth"}  # the held-out numbers are this look: one per release seen, and this version's
 #: Rows of ``checks_phase2.csv`` left out of the README's table (on docs/07 and docs/limits.md); V6' is shortened.
 V_LEAVE_OUT = ("V6' info", "W-fade", "W-fade info")
@@ -208,11 +209,13 @@ def test_details() -> dict:
     }  # fmt: skip
 
 
-def version_sentence() -> str:
-    """What this version changed: the fade rate's band (V6', V6, W-fade), against the previous release's files.
+def no_data_changes() -> tuple[int, int]:
+    """Month ends and systems whose monthly capacity differs from the previous release's files.
 
-    Refuses when a monthly capacity or a fade rate of any field system differs from the previous release's: the
-    sentence says none moved."""
+    Refuses unless every difference is a month end the release gave as estimated that now says ``no data in this
+    month``, the count equals ``diag_estimated_no_data.csv``'s, and no fade rate moved: the sentence says so."""
+    no_data = _core.STATUS_TEXT[_core.NO_DATA]
+    months, systems = 0, 0
     for sid in figgener.SYSTEM_IDS:
         name = f"validation/results/phase2/system_{sid:02d}"
         monthly, summary = tag_file(f"{name}_monthly.csv"), tag_file(f"{name}_summary.json")
@@ -220,32 +223,99 @@ def version_sentence() -> str:
             refuse(f"the files of {TAG} cannot be read")
         now, then = pd.read_csv(ROOT / f"{name}_monthly.csv", dtype=str), pd.read_csv(io.StringIO(monthly), dtype=str)
         cols = [c for c in now.columns if c != "config_hash"]
-        if list(now.columns) != list(then.columns) or not now[cols].equals(then[cols]):
-            refuse(f"system {sid:02d}: a monthly capacity differs from {TAG}'s: write the sentence again")
+        if list(now.columns) != list(then.columns) or len(now) != len(then):
+            refuse(f"system {sid:02d}: the monthly table's shape differs from {TAG}'s: write the sentence again")
+        differ = ~(now[cols].fillna("").eq(then[cols].fillna("")).all(axis=1))
+        if not ((now.loc[differ, "status"] == no_data) & (then.loc[differ, "status"] == "estimated")).all():
+            refuse(f"system {sid:02d}: a monthly capacity differs from {TAG}'s beyond the months without data: write the sentence again")
+        months, systems = months + int(differ.sum()), systems + int(differ.any())
         if json.loads((ROOT / f"{name}_summary.json").read_text()).get("rate_points_per_year") != json.loads(summary).get("rate_points_per_year"):
             refuse(f"system {sid:02d}: the fade rate differs from {TAG}'s: write the sentence again")
-    now, then = pd.read_csv(RESULTS / "checks_phase2.csv"), tag_file("validation/results/checks_phase2.csv")
-    if then is None:
-        refuse(f"the files of {TAG} cannot be read")
-    then = pd.read_csv(io.StringIO(then))
-    prime, cap, v6, v6_then = check_row(now, "V6'"), check_row(now, "W-fade"), check_row(now, "V6"), check_row(then, "V6")
-    (share,) = parse(r"\(([\d.]+)%\)", prime["value"], "V6'")
-    (n,) = parse(r"^(\d+) synthetic packs", prime["scope"], "V6' packs")
-    (times,) = parse(r"([\d.]+) x release", cap["value"], "W-fade")
-    (s4,), (s3,) = parse(r"in ([\d.]+)%", v6["value"], "V6"), parse(r"in ([\d.]+)%", v6_then["value"], "V6 at the tag")
-    lfp = now[(now["check"] == "V5") & now["scope"].str.startswith("held-out LFP")]
-    if len(lfp) != 1:
-        refuse("checks_phase2.csv has no single V5 row for the held-out LFP systems")
-    fade, paper = parse(r"mean fade ([+-][\d.]+) points/year; paper ([+-][\d.]+)", lfp.iloc[0]["value"], "V5 LFP")
+    diag = pd.read_csv(RESULTS / "diag_estimated_no_data.csv", dtype={"system": str})
+    every = diag[diag["system"] == "all"].iloc[0]
+    if (months, systems) != (int(every["estimated_without_data"]), int(every["systems_affected"])):
+        refuse(f"{months} month ends on {systems} systems moved, not diag_estimated_no_data.csv's: write the sentence again")
+    return months, systems
+
+
+def sim5_row(check: str, setting: str) -> pd.Series:
+    """One row of version 0.5's judged simulator checks (case 5)."""
+    table = pd.read_csv(RESULTS / "checks_sim_v05.csv", keep_default_na=False)
+    row = table[(table["check"] == check) & (table["what"].str.split(":").str[0] == setting)]
+    if len(row) != 1:
+        refuse(f"checks_sim_v05.csv has {len(row)} rows for {check} {setting}")
+    return row.iloc[0]
+
+
+def t5c_numbers() -> dict:
+    row = sim5_row("T5c", "nmc-never")
+    held, n, share = parse(r"^(\d+) of (\d+) \(([\d.]+)%\)", row["result"], "T5c")
+    mean, limit = parse(r"mean error ([+-][\d.]+) % of the truth, limit \+-([\d.]+)", row["result"], "T5c")
+    (width,) = parse(r"median full width ([\d.]+) points", row["result"], "T5c")
+    if not abs(float(mean)) > float(limit):
+        refuse("T5c's mean error is no longer outside its limit: write the T5c sentences again")
+    grid = pd.read_csv(RESULTS / "sim_v05" / "grid.csv", usecols=["setting", "seed", "capacity_config_hash"], dtype={"capacity_config_hash": str})
+    if set(grid["capacity_config_hash"]) != {config_hash(CapacityConfig())}:
+        refuse(f"sim_v05/grid.csv comes from {sorted(set(grid['capacity_config_hash']))}, not today's settings")
+    return {"row": row, "held": held, "n": n, "share": share, "mean": mean, "limit": limit, "width": width,
+            "packs": grid.groupby("setting")["seed"].nunique().min(), "seeds": f"{grid['seed'].min()}–{grid['seed'].max()}",
+            "target": row["pass_if"].split(" and ")[0]}
+
+
+def refusals_v05() -> tuple[str, bool]:
+    """LFP and the string with the curve (T5d, T5d-cal) and every setting with only the limits (T5a-L): the count of
+    packs and whether all passed."""
+    rows = [sim5_row("T5d", f"{k}-never") for k in ("lfp", "string")]
+    rows += [sim5_row("T5d-cal", f"{k}-{d}") for k in ("lfp", "string") for d in ("7", "30")]
+    counts = {r["result"].split(" packs")[0] for r in rows}
+    if len(counts) != 1:
+        refuse(f"the refusals of LFP and the string differ in their counts: {counts}")
+    return counts.pop(), all(r["passed"] == "True" for r in rows)
+
+
+def version_sentence() -> str:
+    """What this version changed: the partial window (T5c, T5d), and the refusal of a month without data against the
+    previous release's files."""
+    months, systems = no_data_changes()
+    c = t5c_numbers()
+    lfp = sim5_row("T5d", "lfp-never")
     level = f"{CapacityConfig().level * 100:g} %"
     return (
-        f"**Version {VERSION_PAGE[0]}** adds the current sensor's gain error to the fade rate's {level} band; no estimate moves. The band "
-        f"now holds the fade the rate reports, of the capacity between the rest voltages, in {share} % of {n} new synthetic packs (V6', "
-        f"{result_word(prime['result'])}), with a median half-width {times} times release 0.2.0's. Against the charge between the BMS stops "
-        f"it holds {s4} % (V6, {result_word(v6['result'])}; {TAG.lstrip('v').rsplit('.', 1)[0]}: {s3} %): the first known limit in another "
-        f"form. On the held-out field systems every capacity and fade rate is {TAG.lstrip('v').rsplit('.', 1)[0]}'s (LFP: {float(fade):+.2f} "
-        f"points/year against the paper's {float(paper):+.1f}, {result_word(lfp.iloc[0]['result'])}). "
+        f"**Version {VERSION_PAGE[0]}** reads the capacity at a middle state of charge: from rests read on the pack's documented "
+        f"cell curve, with no full or empty rest needed. On {c['packs']} new simulated NMC packs never charged full, its {level} band "
+        f"holds the true capacity at {c['share']} % of the month ends after the first year (target {c['target']}), median full width "
+        f"{c['width']} points; its mean error, {c['mean']} % of the truth, lies outside its limit ±{c['limit']}: "
+        f"**{sim_word(c['row']['passed'])}**, published as measured. LFP, whose curve is too flat for its hysteresis, is refused on "
+        f"{lfp['result'].split(' packs')[0]} packs: **{sim_word(lfp['passed'])}**. A month without data is now refused ({months} month "
+        f"ends on {systems} field systems); no other field capacity or fade rate moves. "
         f"[What changed →]({{{{url_main:{VERSION_PAGE[1]}}}}})"
+    )
+
+
+def opening_mid_soc() -> str:
+    """The opening's sentence on mid-state-of-charge duty (version 0.5)."""
+    c = t5c_numbers()
+    return (
+        "On mid-state-of-charge duty it reads an NMC pack's capacity from the documented cell curve (simulated packs: the band "
+        f"holds {c['share']} %, its mean error fails its limit) and refuses LFP; with only the voltage limits it refuses; with "
+        f"neither it reads about half the true capacity ({t5a_share()})."
+    )
+
+
+def hashes_line(capacity: str, record: str) -> str:
+    """The hashes (D123 Q5b): the simulator's held-out files carry release 0.3.0's capacity hash."""
+    v03 = config_hash(CapacityConfig().v0_3())
+    found = set()
+    for path in sorted((RESULTS / "sim_v03").glob("*.csv")):
+        head = pd.read_csv(path, nrows=0).columns
+        if "capacity_config_hash" in head:
+            found |= set(pd.read_csv(path, usecols=["capacity_config_hash"], dtype=str)["capacity_config_hash"])
+    if found != {v03}:
+        refuse(f"sim_v03's files carry {found}, not release 0.3.0's {v03}: write the hash line again")
+    return (
+        f"Configuration hashes: capacity `{capacity}`, record `{record}`. Every result file carries the hashes it was made with; "
+        f"the simulator's held-out files (`validation/results/sim_v03/`) carry release 0.3.0's capacity hash `{v03}`, which "
+        "stands for later releases where no case reads what changed."
     )
 
 
@@ -296,7 +366,7 @@ def sim_word(passed: str) -> str:
 
 def t5a_share() -> str:
     pattern = r"the estimate is a median ([\d.]+)% of the true capacity"
-    shares = sorted(float(parse(pattern, sim_row("T5a", f"{k}-never")["result"], "T5a")[0]) for k in ("nmc", "lfp", "string"))
+    shares = sorted(float(parse(pattern, sim5_row("T5a", f"{k}-never")["result"], "T5a")[0]) for k in ("nmc", "lfp", "string"))
     return f"{shares[0]:.1f} %" if shares[0] == shares[-1] else f"{shares[0]:.1f} to {shares[-1]:.1f} %"
 
 
@@ -313,7 +383,6 @@ def sim_block() -> str:
     shares = [float(parse(r"\(([\d.]+)%\)", sim_row("T6b", d)["result"], "T6b")[0]) for d in drift]
     rate = [float(parse(r"T_ops - T_test ([+-][\d.]+) \(rate\)", sim_row("T6d", d)["result"], "T6d")[0]) for d in drift]
     dterm = [float(parse(r"T_rest - T_ops ([+-][\d.]+) \(drift\)", sim_row("T6d", d)["result"], "T6d")[0]) for d in drift]
-    lim = [sim_row("T5a-L", f"{k}-never") for k in ("nmc", "lfp", "string")]
     t2 = [sim_row("T2a", k) for k in ("sd1-balance", "sd3-balance")]
     t2p = [parse(r"mean error ([+-][\d.]+) Ah, limit \+-([\d.]+)", r["result"], "T2a") for r in t2]
     rr = pd.read_csv(RESULTS / "checks_sim_v03.csv", keep_default_na=False)
@@ -351,9 +420,7 @@ def sim_block() -> str:
         f"measures the charge between the stops at its rate, a different quantity; the rate gives {min(rate):+.2f} to "
         f"{max(rate):+.2f} points of the miss, the drift {min(dterm):+.2f} to {max(dterm):+.2f}. "
         "[Why →]({{url_main:docs/05_simulator.md}}#version-03-on-new-seeds)",
-        f"- Grid duty that never charges full: with the pack's documented voltage limits it refuses every month on "
-        f"{head(lim[0]).split(' packs')[0]} packs: **{sim_word(lim[0]['passed'])}**; without them it reads a median {t5a_share()} "
-        f"of the true capacity: **{sim_word(sim_row('T5a', 'nmc-never')['passed'])}** (labelled on the record).",
+        grid_bullet(),
         f"- Other failed checks include: with cell imbalance the band holds {head(t2[0]).split(' (')[1].rstrip(')')} of month ends "
         f"but reads a mean {abs(float(t2p[0][0])):.3f} Ah {'low' if float(t2p[0][0]) < 0 else 'high'} (limit {t2p[0][1]}); "
         f"{a4_clause()}; on {len(fewer)} of {len(rr)} settings 0.3 estimates fewer month ends than 0.2 ("
@@ -361,6 +428,29 @@ def sim_block() -> str:
         + "). [All checks →]({{url_main:docs/05_simulator.md}}#version-03-on-new-seeds)",
     ]
     return "\n".join(lines)
+
+
+def grid_bullet() -> str:
+    """Case 5 at version 0.5 (judged on its own seeds): T5c, the refusals of LFP and the string, T5a-L and T5a."""
+    c = t5c_numbers()
+    count, ok = refusals_v05()
+    lim = [sim5_row("T5a-L", f"{k}-never") for k in ("nmc", "lfp", "string")]
+    lim_counts = {r["result"].split(" packs")[0] for r in lim}
+    if len(lim_counts) != 1:
+        refuse(f"T5a-L's counts differ between the settings: {lim_counts}")
+    return (
+        f"- Grid duty that never charges full (version {VERSION_PAGE[0]}, seeds {c['seeds']}): with the cell curve given, NMC's band "
+        f"holds the true capacity at {commas(head_of(c['row']))} month ends after the first year, but its mean error lies outside its "
+        f"limit: **{sim_word(c['row']['passed'])}**; LFP and the string are refused on {count} packs in every setting: "
+        f"**{sim_word(str(ok))}**; with only the voltage limits it refuses on {lim_counts.pop()}: "
+        f"**{sim_word(str(all(r['passed'] == 'True' for r in lim)))}**; with neither it reads a median {t5a_share()} of the true "
+        f"capacity: **{sim_word(sim5_row('T5a', 'nmc-never')['passed'])}** (labelled on the record). "
+        f"[Why →]({{{{url_main:{VERSION_PAGE[1]}}}}})"
+    )
+
+
+def head_of(row: pd.Series) -> str:
+    return str(row["result"]).split(";")[0]
 
 
 def a4_clause() -> str:
@@ -635,10 +725,12 @@ def main() -> None:
         data_showed=data_showed(),
         limits_list=limits_list(),
         rules_version=FIXED_IN,
-        simulator_versions=" and ".join(SIMULATOR_VERSIONS),
+        simulator_versions=" to ".join(SIMULATOR_VERSIONS),
+        no_data_version=NO_DATA_VERSION,
+        opening_mid_soc=opening_mid_soc(),
+        hashes_line=hashes_line(values["capacity_hash"], values["record_hash"]),
         look=LOOK[len(SEEN)],
         seen_releases=", ".join(t.lstrip("v") for t in SEEN[:-1]) + " and " + SEEN[-1].lstrip("v"),
-        t5a_share=t5a_share(),
         sim_block=sim_block(),
         version_page_link=f"[version {VERSION_PAGE[0]} page]({{{{url_main:{VERSION_PAGE[1]}}}}})",
         data_credit=figgener.CREDIT,

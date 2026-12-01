@@ -48,6 +48,7 @@ from tune_capacity import DEVELOPMENT, MIN_COVERAGE, masks_for
 V0_1 = config_hash(CapacityConfig().v0_1())  # release 0.1.0, read from the settings
 V0_2 = config_hash(CapacityConfig().v0_2())  # release 0.2.0, read from the settings
 V0_3 = config_hash(CapacityConfig().v0_3())  # release 0.3.0, read from the settings
+V0_4 = config_hash(CapacityConfig().v0_4())  # release 0.4.0, read from the settings
 MISMATCH = "04_version_0_2.md#what-the-capacity-measures-and-what-the-checks-compare-it-with"
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,10 +107,34 @@ MEANING = {
     "trend_min_cross": "fewest full-to-empty or empty-to-full pairs in memory for the trend (decayed count); tuned on "
                        "the development systems",
     "gain_rectangular": "the gain error is read as a rectangular half-width (÷ √3)",
+    "partial_window": "with a cell curve in the pack's documents: pairs of any two consecutive rests, each read on the curve "
+                      "(version 0.5)",
+    "voltage_gain_error": "voltage meter gain error, added to the band of the partial window (version 0.5)",
+    "pw_soc_sigma_max": "partial window: largest state-of-charge uncertainty of a rest it uses (version 0.5)",
+    "refuse_no_data": "a month without data gives `not possible` (version 0.5)",
+    "pw_resolution": "partial window: refuse where the read changes of state of charge do not spread beyond their own "
+                     "uncertainty (version 0.5)",
 }
 
 
 # ----------------------------------------------------------------------------- formatting
+
+
+def mid_soc_sentence() -> str:
+    """Storage at a middle state of charge since version 0.5 (``checks_sim_v05.csv``): read with the cell curve (T5c,
+    whose failure the sentence names), refused with only the voltage limits (T5a-L), and read too low, labelled, with neither (T5a)."""
+    sim = pd.read_csv(RESULTS / "checks_sim_v05.csv", keep_default_na=False)
+    t5c = sim[(sim["check"] == "T5c") & sim["what"].str.startswith("nmc-never:")]
+    limits = sim[sim["check"] == "T5a-L"]
+    if len(t5c) != 1 or t5c.iloc[0]["passed"] != "False" or not len(limits) or not (limits["passed"] == "True").all():
+        raise SystemExit("checks_sim_v05.csv: T5c no longer fails or T5a-L no longer refuses: write the mid-state-of-charge sentence again")
+    mean, limit = re.search(r"mean error ([+-][\d.]+) % of the truth, limit \+-([\d.]+)", t5c.iloc[0]["result"]).groups()
+    if not abs(float(mean)) > float(limit):
+        raise SystemExit("checks_sim_v05.csv: T5c's mean error is no longer outside its limit: write the mid-state-of-charge sentence again")
+    return ("Storage that works at a middle state of charge, or only in partial windows, is read since version 0.5 only where "
+            "the pack's documents give the cell curve (on simulated NMC packs its mean error fails its check), and refused where "
+            "they give the voltage limits; with neither, it still reads the edges of the daily window as full and empty and gives "
+            "too low a capacity, labelled on the record ([limits](limits.md), [version 0.5](08_version_0_5.md)).")
 
 
 def num(value, fmt: str = "{:.2f}", none: str = DASH) -> str:
@@ -744,7 +769,7 @@ def headline(ctx: dict) -> list[str]:
     all_held = tests[tests["set"] == "held-out"]
     lines = [f"- **Configuration:** `{ctx['hash']}`, frozen on the development systems {ids_text(DEVELOPMENT)} "
              f"and on synthetic packs before the held-out systems were run at it. They had been run before, at "
-             f"the settings of releases 0.1.0 (`{V0_1}`), 0.2.0 (`{V0_2}`) and 0.3.0 (`{V0_3}`)."]  # fmt: skip
+             f"the settings of releases 0.1.0 (`{V0_1}`), 0.2.0 (`{V0_2}`), 0.3.0 (`{V0_3}`) and 0.4.0 (`{V0_4}`)."]  # fmt: skip
     lines.append(f"- **Held-out systems with results:** {len(held_ids)} of {len(HELD_OUT)}"
                  + (f" (missing: {ids_text([i for i in HELD_OUT if i not in s.index])})." if len(held_ids) < len(HELD_OUT) else "."))  # fmt: skip
     lines += verdict(ctx)
@@ -1198,7 +1223,8 @@ def fade_block(ctx: dict) -> list[str]:
         lines.append(f"{which.capitalize()} systems: the bootstrap interval is wider than the band in {n_wider} of {len(part)} "
                      f"(median ratio {np.median(q):.2f}, largest {q.max():.2f} on system {sid_text(part[int(np.argmax(q))][0])}).")  # fmt: skip
     if ratio:
-        lines.append("Where the bootstrap is much wider, the band understates the uncertainty of the rate.")
+        lines.append("Where the bootstrap is much wider, the band understates the scatter part of the rate's uncertainty. The "
+                     "bootstrap does not see the current sensor's gain error, which the band carries since version 0.4.")
     lines += [
         "",
         "Means per chemistry, against the paper's algorithm means (Figgener et al. 2024, Results):",
@@ -1368,7 +1394,8 @@ def settings_block(ctx: dict) -> list[str]:
     return [
         "The settings of release 0.1.0 were fixed on the development systems, by rules written before any estimate was compared "
         "with a test. What version 0.2 changed, and where each change was found: [version 0.2 page](04_version_0_2.md); "
-        "version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md).",
+        "version 0.3: [version 0.3 page](06_version_0_3.md); version 0.4: [version 0.4 page](07_version_0_4.md); "
+        "version 0.5: [version 0.5 page](08_version_0_5.md).",
         "",
         f"- **Grid search** ({len(tuning)} settings: {'; '.join(f'{k} {v}' for k, v in grid.items())}). Rule: the lowest median",
         f"  absolute error among the settings whose {BAND} band holds at least {MIN_COVERAGE:.0%} of the development tests;".replace("0%", "0 %"),
@@ -1431,9 +1458,7 @@ def limits_block(ctx: dict, months: pd.DataFrame) -> list[str]:
         "**Tests without an estimate, by reason** (systems with results): "
         + ("; ".join(f"{reason}: {n}" for reason, n in reasons.items()) if len(reasons) else "none") + ".",
         "This is the designed answer: where the operation gives too few full and empty rests, the output says so and gives no value.",
-        "This version covers home storage that reaches full and empty regularly. Storage that works at a middle state of",
-        "charge, or only in partial windows, is not covered, and version 0.2 does not refuse it: it reads the edges of the",
-        "daily window as full and empty and gives too low a capacity ([limits](limits.md), [simulator](05_simulator.md)).",
+        "This version covers home storage that reaches full and empty regularly. " + mid_soc_sentence(),
         "",
     ]
     lag = ctx["lag"]
@@ -1691,7 +1716,7 @@ def document(ctx: dict, months: pd.DataFrame, system_figures: dict) -> str:
         f"besslib estimates the capacity between two stated rest voltages of a home storage system from its daily operation, with a {BAND} band, and",
         "compares it with the field capacity tests measured again on the reference page ([`01_reference.md`](01_reference.md)). The settings were",
         f"tuned on the {len(DEVELOPMENT)} development systems, then frozen. The {len(HELD_OUT)} held-out systems were run "
-        "at the settings of releases 0.1.0, 0.2.0 and 0.3.0, then once at these ([what changed](07_version_0_4.md))"
+        "at the settings of releases 0.1.0, 0.2.0, 0.3.0 and 0.4.0, then once at these ([what changed](08_version_0_5.md))"
         + ("." if all(i in ctx["summaries"].index for i in HELD_OUT) else
            f" ({sum(i in ctx['summaries'].index for i in HELD_OUT)} of {len(HELD_OUT)} have results)."),
         "The headline comes from held-out systems only.",
