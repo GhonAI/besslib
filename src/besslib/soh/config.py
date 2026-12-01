@@ -98,6 +98,23 @@ class CapacityConfig:
     ``gain_rectangular``, times the rate, in quadrature with the normal quantile), because a
     gain error scales every charge and so the rate. The rate itself does not change. It
     defaults to the 0.4 behaviour, and ``v0_3()`` gives the settings of release 0.3.0.
+
+    Version 0.5 adds four settings; each defaults to the 0.5 behaviour, and ``v0_4()`` gives the
+    settings of release 0.4.0. ``partial_window``: when the pack's documents give a cell curve
+    (``PackSpec.ocv_curve`` with ``ocv_hysteresis_v``), every accepted rest reads its state of charge
+    from its relaxed voltage through that curve, and consecutive rests make the pairs, so no full or
+    empty rest is needed (``besslib.soh._core``, ``rests.rest_chain``). A rest is used only where its
+    state-of-charge uncertainty, half the spread of the states the curve gives across ``u +- d``, ``d =
+    sqrt(h^2 + (a u / sqrt(3))^2)`` with ``h`` the documented hysteresis, ``a`` = ``voltage_gain_error``
+    and ``u`` the rest's cell voltage (``d / slope`` where the curve is straight there), is at most
+    ``pw_soc_sigma_max`` (0.04: between the 0.024 of an NMC curve and the 0.069 of an LFP curve with 41 mV
+    of hysteresis, from the documents alone; not tuned on a result). The band then
+    also carries the voltage meter's gain error, ``voltage_gain_error`` (0.25 %, Figgener et al. 2024,
+    Supplementary Table 2), read as a rectangular half-width (JCGM 100:2008, 4.3.7) and carried to the
+    estimate to first order (5.1.2). Without a curve nothing changes. ``refuse_no_data``: a date whose
+    calendar month holds no data (``estimate_capacity``'s ``months_with_data``) and that the fit would
+    give as estimated is ``not possible from this data: no data in this month``, instead of carrying the
+    fit forward from the last pair.
     """
 
     current_c_rate: float = 0.005  # frozen: validation/tune_capacity.py
@@ -134,6 +151,10 @@ class CapacityConfig:
     above_full_share: float = 0.10  # version 0.3
     limits_share: float = 0.25  # version 0.3; chosen on the simulator's development packs
     fade_gain_term: bool = True  # version 0.4: the gain error in the fade rate's band
+    partial_window: bool = True  # version 0.5: with a documented cell curve, pairs of any accepted rests
+    voltage_gain_error: float = 0.0025  # version 0.5: the voltage meter's gain, rectangular half-width
+    pw_soc_sigma_max: float = 0.04  # version 0.5: from the documented curves, not tuned
+    refuse_no_data: bool = True  # version 0.5: a month without data is not possible
 
     def __post_init__(self) -> None:
         if self.voltage_terms not in VOLTAGE_TERMS:
@@ -146,8 +167,9 @@ class CapacityConfig:
         return replace(self, **changes)
 
     def v0_1(self) -> "CapacityConfig":
-        """A copy with the version 0.2, 0.3 and 0.4 settings at their release 0.1.0 values."""
-        return replace(self, **{**_V0_3["CapacityConfig"], **_V0_2["CapacityConfig"], **_V0_1["CapacityConfig"]})
+        """A copy with the version 0.2 to 0.5 settings at their release 0.1.0 values."""
+        return replace(self, **{**_V0_4["CapacityConfig"], **_V0_3["CapacityConfig"], **_V0_2["CapacityConfig"],
+                                **_V0_1["CapacityConfig"]})
 
     def v0_2(self) -> "CapacityConfig":
         """A copy with the version 0.3 and 0.4 settings at their release 0.2.0 values, and the
@@ -156,7 +178,7 @@ class CapacityConfig:
         has ``plausibility`` on, as release 0.2.0 had."""
         default = {f.name: f.default for f in fields(CapacityConfig)}
         added = {name: default[name] for name in _V0_1["CapacityConfig"]}
-        return replace(self, **{**added, **_V0_2["CapacityConfig"], **_V0_3["CapacityConfig"]})
+        return replace(self, **{**added, **_V0_2["CapacityConfig"], **_V0_3["CapacityConfig"], **_V0_4["CapacityConfig"]})
 
     def v0_3(self) -> "CapacityConfig":
         """A copy with the version 0.4 settings at their release 0.3.0 values. The settings versions
@@ -164,7 +186,15 @@ class CapacityConfig:
         and ``v0_2().v0_3()`` are release 0.3.0's setting too)."""
         default = {f.name: f.default for f in fields(CapacityConfig)}
         added = {name: default[name] for name in (*_V0_1["CapacityConfig"], *_V0_2["CapacityConfig"])}
-        return replace(self, **{**added, **_V0_3["CapacityConfig"]})
+        return replace(self, **{**added, **_V0_3["CapacityConfig"], **_V0_4["CapacityConfig"]})
+
+    def v0_4(self) -> "CapacityConfig":
+        """A copy with the version 0.5 settings at their release 0.4.0 values. The settings versions
+        0.2 to 0.4 added go back to their defaults, which are release 0.4.0's (so ``v0_1().v0_4()``
+        is release 0.4.0's setting too)."""
+        default = {f.name: f.default for f in fields(CapacityConfig)}
+        added = {name: default[name] for name in (*_V0_1["CapacityConfig"], *_V0_2["CapacityConfig"], *_V0_3["CapacityConfig"])}
+        return replace(self, **{**added, **_V0_4["CapacityConfig"]})
 
 
 @dataclass(frozen=True)
@@ -238,7 +268,14 @@ class RecordConfig:
         version 0.2 setting goes back to its default)."""
         default = {f.name: f.default for f in fields(RecordConfig)}
         added = {name: default[name] for name in (*_V0_1["RecordConfig"], *_V0_2["RecordConfig"])}
-        return replace(self, **{**added, **_V0_3["RecordConfig"]})
+        return replace(self, **{**added, **_V0_3["RecordConfig"], **_V0_4["RecordConfig"]})
+
+    def v0_4(self) -> "RecordConfig":
+        """A copy with the settings of release 0.4.0 (version 0.5 adds none here; the version 0.2 setting goes
+        back to its default)."""
+        default = {f.name: f.default for f in fields(RecordConfig)}
+        added = {name: default[name] for name in (*_V0_1["RecordConfig"], *_V0_2["RecordConfig"], *_V0_3["RecordConfig"])}
+        return replace(self, **{**added, **_V0_4["RecordConfig"]})
 
     @property
     def charge_sigma(self) -> float:
@@ -281,17 +318,25 @@ _V0_3 = {
 }
 
 
+#: The settings added in version 0.5, at their release 0.4.0 values.
+_V0_4 = {
+    "CapacityConfig": {"partial_window": False, "voltage_gain_error": 0.0, "pw_soc_sigma_max": 0.0, "refuse_no_data": False},
+    "RecordConfig": {},
+}
+
+
 def config_hash(config: CapacityConfig | RecordConfig) -> str:
     """The first 12 hex digits of the SHA-256 of the settings, as sorted JSON.
 
     A setting added in version 0.2 is left out while it holds its release 0.1.0 value, one
-    added in 0.3 while it holds its release 0.2.0 value, and one added in 0.4 while it holds
-    its release 0.3.0 value, so the settings of a release keep that release's hash.
+    added in 0.3 while it holds its release 0.2.0 value, one added in 0.4 while it holds its
+    release 0.3.0 value, and one added in 0.5 while it holds its release 0.4.0 value, so the
+    settings of a release keep that release's hash.
     """
     settings = asdict(config)
     name = type(config).__name__
     # The earliest release's value of each setting: a later table never overrides an earlier one.
-    for key, old in {**_V0_3[name], **_V0_2[name], **_V0_1[name]}.items():
+    for key, old in {**_V0_4[name], **_V0_3[name], **_V0_2[name], **_V0_1[name]}.items():
         if settings[key] == old:
             del settings[key]
     text = json.dumps(settings, sort_keys=True, separators=(",", ":"))

@@ -17,9 +17,12 @@ Every output row carries the configuration hash. The settings are the defaults o
 Writes ``validation/results/phase2/system_XX_{tests,monthly}.csv`` and
 ``system_XX_summary.json``.
 
-With ``--settings 0.1 --out DIR`` (or ``0.2``, ``0.3``) the run uses the settings of release 0.1.0 (or
-0.2.0, 0.3.0) (``CapacityConfig().v0_1()``, ``v0_2()``, ``v0_3()``) and writes to DIR (check F1,
-``check_v03.py`` and ``check_v04.py``).
+With ``--settings 0.1 --out DIR`` (or ``0.2``, ``0.3``, ``0.4``) the run uses the settings of release 0.1.0 (or
+0.2.0, 0.3.0, 0.4.0) (``CapacityConfig().v0_1()``, ``v0_2()``, ``v0_3()``, ``v0_4()``) and writes to DIR (check F1,
+``check_v03.py``, ``check_v04.py`` and ``check_v05.py``).
+
+The months with data are those ``validation/results/coverage.csv`` lists for the system (the archive's monthly
+files); with ``CapacityConfig.refuse_no_data`` (version 0.5) a month end outside them is not possible.
 
 Usage:
     python validation/run_capacity.py 1 4 7          # some systems
@@ -68,6 +71,12 @@ def paper_offset(pairs: pd.DataFrame) -> dict:
     return {"paper_offset_current_a": float(-intercept), "paper_offset_pairs": int(len(same))}
 
 
+def months_with_data(system_id: int) -> pd.Series:
+    """The months the archive holds files of (``validation/results/coverage.csv``): the README figure's rule."""
+    coverage = pd.read_csv(ROOT / "validation" / "results" / "coverage.csv", parse_dates=["month"])
+    return coverage.loc[coverage["system_id"] == system_id, "month"]
+
+
 def ensure_candidates(system_id: int, config: CapacityConfig) -> Path:
     path = rest_file(system_id, config.current_c_rate)
     if path.exists():
@@ -104,7 +113,8 @@ def run_system(system_id: int, tests: pd.DataFrame, config: CapacityConfig, out:
         pairs = rest_pairs(rest_chain(rests, spec, config), config)
         ready = levels_from(rests, config)
 
-    monthly = estimate_capacity(None, spec, rests=rests, config=config, pairs=pairs, levels_from=ready)
+    monthly = estimate_capacity(None, spec, rests=rests, config=config, pairs=pairs, levels_from=ready,
+                                months_with_data=months_with_data(system_id))
     monthly["config_hash"] = digest
     monthly.to_csv(out / f"system_{system_id:02d}_monthly.csv", float_format="%.5f")
 
@@ -134,9 +144,9 @@ def main(argv: list[str]) -> None:
     config, out = CapacityConfig(), OUT
     if "--settings" in argv:
         k = argv.index("--settings")
-        if argv[k + 1] not in ("0.1", "0.2", "0.3"):
-            sys.exit("--settings takes 0.1, 0.2 or 0.3 (releases 0.1.0 to 0.3.0); the default is the current settings")
-        config = {"0.1": config.v0_1, "0.2": config.v0_2, "0.3": config.v0_3}[argv[k + 1]]()
+        if argv[k + 1] not in ("0.1", "0.2", "0.3", "0.4"):
+            sys.exit("--settings takes 0.1, 0.2, 0.3 or 0.4 (releases 0.1.0 to 0.4.0); the default is the current settings")
+        config = {"0.1": config.v0_1, "0.2": config.v0_2, "0.3": config.v0_3, "0.4": config.v0_4}[argv[k + 1]]()
         del argv[k : k + 2]
     if "--out" in argv:
         k = argv.index("--out")

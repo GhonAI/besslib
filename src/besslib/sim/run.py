@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from besslib.frames import PackSpec
+from besslib.frames import OCV_CURVE_MAX_POINTS, PackSpec
 
 from .bms import BmsSettings
 from .cell import CellModel
@@ -235,11 +235,28 @@ def build(data: dict, seed: int) -> tuple[PackModel, dict]:
     return pack, run
 
 
+def _documented_curve(cell: CellModel) -> tuple:
+    """The cell's curve as a document gives it: its own table when that runs from state of charge 0 to 1,
+    rises, and has at most ``OCV_CURVE_MAX_POINTS`` points; else the cell's curve read every 0.01 from 0 to 1."""
+    soc, volts = np.asarray(cell.ocv_soc, dtype=float), np.asarray(cell.ocv_v, dtype=float)
+    if (2 <= len(soc) <= OCV_CURVE_MAX_POINTS and soc[0] == 0.0 and soc[-1] == 1.0
+            and np.all(np.diff(soc) > 0) and np.all(np.diff(volts) > 0)):
+        return tuple(zip(soc.tolist(), volts.tolist()))
+    grid = np.round(np.linspace(0.0, 1.0, OCV_CURVE_MAX_POINTS), 2)
+    return tuple(zip(grid.tolist(), np.interp(grid, soc, volts).tolist()))
+
+
 def spec(data: dict, pack: PackModel) -> PackSpec:
     """What a user of the frames would know from the pack's documents: among it the BMS's
-    voltage limits, without a planted drift of them."""
+    voltage limits, without a planted drift of them, and (version 0.5) the cell's curve of
+    relaxed voltage against state of charge with its hysteresis, as a datasheet gives them:
+    the cell model's own curve, and the largest half-width of its hysteresis between state of
+    charge 0.1 and 0.9 (0 for a cell without hysteresis)."""
     run = data.get("case", {})
     nominal_v = float(run.get("nominal_cell_v", 3.7))
+    cell = pack.cell
+    has_h = bool(len(cell.hyst_table)) or cell.hyst_v > 0
+    hyst = float(np.max(cell.hyst_bound(np.linspace(0.1, 0.9, 81)))) if has_h else 0.0
     return PackSpec(
         nominal_capacity_ah=pack.nominal_ah,
         nominal_energy_kwh=pack.nominal_ah * nominal_v * pack.cells_in_series / 1000.0,
@@ -249,6 +266,8 @@ def spec(data: dict, pack: PackModel) -> PackSpec:
         voltage_max_v=pack.bms.v_cell_max * pack.cells_in_series,
         voltage_min_v=pack.bms.v_cell_min * pack.cells_in_series,
         name=str(run.get("pack_name", f"besslib.sim {run.get('name', '')}".strip())),
+        ocv_curve=_documented_curve(cell),
+        ocv_hysteresis_v=hyst,
     )
 
 

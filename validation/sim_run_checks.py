@@ -23,6 +23,7 @@ import json
 import sys
 import tempfile
 import time
+from dataclasses import replace
 import warnings
 from pathlib import Path
 
@@ -94,7 +95,7 @@ def _read_case(case: str, seed: int, months: int) -> dict:
     """One pack: its frames pass ``check_frame``, and besslib 0.2 reads them under -W error."""
     data = sim.load_case(case)
     pack, _ = sim.build(data, seed)
-    spec = sim.spec(data, pack)
+    spec = replace(sim.spec(data, pack), ocv_curve=None, ocv_hysteresis_v=None)  # as 0.4: no curve (case 5 has its own rows)
     seen = {"frames": 0, "rows": 0}
     last = {}
 

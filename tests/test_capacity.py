@@ -353,7 +353,10 @@ def test_the_time_of_a_pair_is_between_the_readings(candidates):
 
 
 def test_settings_keep_their_release_hashes():
-    assert config_hash(CapacityConfig()) == "afc2e725349e"  # version 0.4, frozen before its run on new seeds
+    assert config_hash(CapacityConfig()) == "b87def506d61"  # version 0.5, frozen before its run on new seeds
+    assert config_hash(CapacityConfig().v0_4()) == "afc2e725349e"  # release 0.4.0
+    assert config_hash(CapacityConfig().v0_1().v0_4()) == config_hash(CapacityConfig().v0_3().v0_4()) == "afc2e725349e"
+    assert config_hash(CapacityConfig().v0_4().v0_3()) == "b30137b3f868"
     assert config_hash(CapacityConfig().v0_3()) == "b30137b3f868"  # release 0.3.0
     assert CapacityConfig().quad_min_rests == 2.0  # the gate as tuned (tune_quadratic.py)
     assert config_hash(CapacityConfig().v0_2()) == "b3959941c19b"
@@ -365,11 +368,18 @@ def test_settings_keep_their_release_hashes():
     assert config_hash(CapacityConfig().v0_3().v0_1()) == "109e9eb1efa5"
     assert config_hash(RecordConfig().v0_1().v0_2()) == config_hash(RecordConfig()) == "d49cbfdcd5b6"
     assert config_hash(RecordConfig().v0_1().v0_3()) == config_hash(RecordConfig().v0_3()) == "d49cbfdcd5b6"
-    every = (CapacityConfig(), CapacityConfig().v0_3(), CapacityConfig().v0_2(), CapacityConfig().v0_1())
-    assert len({config_hash(c) for c in every}) == 4
-    assert [c.fade_gain_term for c in every] == [True, False, False, False]
+    every = (CapacityConfig(), CapacityConfig().v0_4(), CapacityConfig().v0_3(), CapacityConfig().v0_2(), CapacityConfig().v0_1())
+    assert len({config_hash(c) for c in every}) == 5
+    assert [c.fade_gain_term for c in every] == [True, True, False, False, False]
+    assert [c.partial_window for c in every] == [True, False, False, False, False]
+    assert [c.refuse_no_data for c in every] == [True, False, False, False, False]
     # the 0.4 setting moves the hash, and only it separates 0.4 from release 0.3.0
-    assert config_hash(CapacityConfig().v0_3().with_(fade_gain_term=True)) == config_hash(CapacityConfig())
+    assert config_hash(CapacityConfig().v0_3().with_(fade_gain_term=True)) == config_hash(CapacityConfig().v0_4())
+    # the 0.5 settings, and only they, separate 0.5 from release 0.4.0; each moves the hash
+    new = dict(partial_window=True, voltage_gain_error=0.0025, pw_soc_sigma_max=0.04, refuse_no_data=True)
+    assert config_hash(CapacityConfig().v0_4().with_(**new)) == config_hash(CapacityConfig())
+    for key, value in new.items():
+        assert config_hash(CapacityConfig().v0_4().with_(**{key: value})) != config_hash(CapacityConfig().v0_4()), key
     # every 0.3 setting moves the hash
     base = CapacityConfig().v0_2()
     for change in (dict(voltage_terms="every_pair_quadratic"), dict(rest_time="reading"), dict(quad_min_rests=5.0),
@@ -421,3 +431,33 @@ def test_pack_spec_uses_the_given_nominal_voltage():
     with pytest.raises(ValueError, match="nominal energy over nominal capacity"):
         PackSpec(**usable)
     PackSpec(**usable, nominal_voltage_v=51.2)  # 3.2 V x 16: inside the window
+
+
+def test_v6_prime_counts_and_judges_the_window_fade():
+    """``synthetic_coverage.v6_prime`` (check V6'): the share of packs whose band holds their window fade, a pack
+    without an estimate counted as not held, and the mean clause on the estimated packs."""
+    import sys
+    from pathlib import Path
+
+    validation = str(Path(__file__).resolve().parents[1] / "validation")
+    sys.path.insert(0, validation)
+    try:
+        import synthetic_coverage as sc
+    finally:
+        sys.path.remove(validation)
+    n = 20
+    rate = np.where(np.arange(n) % 2 == 0, -2.1, -1.9)  # errors +-0.1 around the window fade, mean 0
+    table = pd.DataFrame({"status": "estimated", "rate_points_per_year": rate, "window_fade_points_per_year": -2.0,
+                          "held_window": [True] * 18 + [False] * 2})
+    got = sc.v6_prime(table)
+    assert (got["held"], got["n"], got["n_estimated"]) == (18, 20, 20)
+    assert got["share"] == 0.9 and abs(got["mean_error"]) < 1e-12 and got["passed"]
+    assert got["limit"] == pytest.approx(2.0 * np.std(rate + 2.0, ddof=1) / np.sqrt(n))
+    # a pack without an estimate is not held, and its missing error is not in the mean
+    none = table.astype({"held_window": object})
+    none.loc[0, ["status", "rate_points_per_year", "held_window"]] = ["not possible from this data: x", np.nan, None]
+    got = sc.v6_prime(none)
+    assert (got["held"], got["n"], got["n_estimated"]) == (17, 20, 19) and got["share"] == 0.85 and got["passed"]
+    # a biased rate fails the mean clause; a share outside 85-95 % fails too
+    assert not sc.v6_prime(table.assign(rate_points_per_year=rate - 0.2))["passed"]
+    assert not sc.v6_prime(table.assign(held_window=True))["passed"]

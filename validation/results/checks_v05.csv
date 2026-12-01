@@ -1,0 +1,16 @@
+check,pass_if,value,result,note
+F1 v0.1.0 files,"0 differences, except the A3 text and the W4/W6 rows",0 of 35 files differ,pass,"7 systems compared; 7 records differ only in the A3 text and in keys later versions add; columns and keys added later, not compared: ['A1.details.read_at_empty_rest_v', 'A1.details.read_at_full_rest_v', 'dof', 'gamma_empty2_ah_per_v2', 'gamma_empty2_sigma_ah_per_v2', 'gamma_empty_ah_per_v', 'gamma_empty_sigma_ah_per_v', 'gamma_full2_ah_per_v2', 'gamma_full2_sigma_ah_per_v2', 'gamma_full_ah_per_v', 'gamma_full_sigma_ah_per_v', 'offset_dof', 'ref_empty_v', 'ref_full_v', 'terms', 'trend_ah_per_year']"
+F1 v0.1.0 vectors,0 differences,0 of 6 test-vector files differ,pass,byte for byte against the tag; the core's agreement with them is test_core.py
+F1 v0.1.0 hashes,the release's,"109e9eb1efa5, c2f7f545cebb",pass,
+F1 v0.2.0 files,0 differences,0 of 35 files differ,pass,"7 systems compared; 0 records differ only in keys later versions add; columns and keys added later, not compared: ['gamma_empty2_ah_per_v2', 'gamma_empty2_sigma_ah_per_v2', 'gamma_full2_ah_per_v2', 'gamma_full2_sigma_ah_per_v2']"
+F1 v0.2.0 vectors,0 differences,0 of 8 test-vector files differ,pass,byte for byte against the tag; the core's agreement with them is test_core.py
+F1 v0.2.0 hashes,the release's,"b3959941c19b, d49cbfdcd5b6",pass,
+F1 v0.3.0 files,0 differences,0 of 35 files differ,pass,7 systems compared; 0 records differ only in keys later versions add
+F1 v0.3.0 vectors,0 differences,0 of 17 test-vector files differ,pass,byte for byte against the tag; the core's agreement with them is test_core.py
+F1 v0.3.0 hashes,the release's,"b30137b3f868, d49cbfdcd5b6",pass,
+F1 v0.4.0 files,0 differences,0 of 35 files differ,pass,7 systems compared; 0 records differ only in keys later versions add
+F1 v0.4.0 vectors,0 differences,0 of 19 test-vector files differ,pass,byte for byte against the tag; the core's agreement with them is test_core.py
+F1 v0.4.0 hashes,the release's,"afc2e725349e, d49cbfdcd5b6",pass,
+F2,"exactly the 56 month ends of diag_estimated_no_data.csv change, to 'not possible from this data: no data in this month'; every other value byte-identical but A4's year-end values (D125)",56 month ends changed as expected; 0 other month ends and 0 other files differ,pass,"settings b87def506d61; 102 files compared on 21 systems; the yearly tables' A1 rows at those month ends (4 rows) changed with them; A4's year-end values and trend moved (D125): 05 record (26 A4 values), 05 yearly (5 A4 rows), 07 record (10 A4 values), 07 yearly (4 A4 rows), 08 record (10 A4 values), 08 yearly (7 A4 rows), 09 record (11 A4 values), 09 yearly (5 A4 rows), 19 record (11 A4 values), 19 yearly (2 A4 rows), 20 record (15 A4 values), 20 yearly (2 A4 rows), 21 record (21 A4 values), 21 yearly (2 A4 rows)"
+ND,0 estimated,0 month ends without data say estimated (152 month ends without data),pass,settings b87def506d61
+Simulator sample at 0.5,0 values differ from release 0.4.0's code on the same packs,0 of 22335 values differ in 5 cases (seeds 0-9),pass,"columns 0.5 adds, not compared: ['estimated_months_04']; so R, T6a and W of the cases without a curve stand for 0.5"

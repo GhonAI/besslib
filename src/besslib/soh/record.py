@@ -34,7 +34,7 @@ from besslib.soh.config import CapacityConfig, RecordConfig, config_hash
 from besslib.soh.efficiency import estimate_efficiency
 from besslib.soh.reduce import Reduced, reduce_frame
 from besslib.soh.resistance import estimate_resistance, resistance_growth
-from besslib.soh.rests import levels_from, operating_rests, rest_chain, rest_pairs
+from besslib.soh.rests import levels_from, operating_rests, partial_window, rest_chain, rest_pairs
 from besslib.soh.usage import Limits, count_usage
 
 #: The version of the Regulation the wording below is taken from.
@@ -83,6 +83,10 @@ _A1_LABELS = {
         "remaining capacity between a full and an empty rest at two stated relaxed voltages (the record gives "
         "both); not the charge between the BMS stops"
     ),
+    "curve": (  # version 0.5, the partial window
+        "remaining capacity between state of charge 0 and 1 of the cell curve in the pack's documents; not the charge "
+        "between the BMS stops"
+    ),
 }
 _METHODS = {
     "A1": f"capacity between full and empty rests by coulomb counting, fitted with the offset current ({_FIGGENER})",
@@ -95,6 +99,12 @@ _METHODS = {
         "capacity between full and empty rests by coulomb counting, fitted with the offset current and the relaxed "
         f"voltage of each rest, a linear and a quadratic term at each end ({_FIGGENER}); read at the mean full and "
         "empty rest voltages of the memory time, which the record gives"
+    ),
+    "A1 curve": (  # version 0.5, partial_window with PackSpec.ocv_curve
+        "change of state of charge between consecutive rests, each read from its relaxed voltage on the cell curve "
+        f"of the pack's documents, against the charge counted between them, fitted with the offset current ({_FIGGENER}); "
+        "rests where the curve is too flat for its documented hysteresis are left out; band with the current and the "
+        "voltage sensors' gain errors"
     ),
     "A2": f"ratio of the resistance on the first day to the resistance at the date, from {_RESISTANCE}; no power test",
     "A3": (
@@ -263,15 +273,23 @@ def _capacity_fields(reduced, spec, at, mask, level, config, capacity_config) ->
     ready = levels_from(rests, capacity_config)
     first = reduced.daily["day"].min()
     times = pd.DatetimeIndex(pd.date_range(first, at, freq="ME").append(pd.DatetimeIndex([at])).unique()).sort_values()
-    cap = estimate_capacity(None, spec, rests=rests, config=capacity_config, pairs=pairs, levels_from=ready, at=times)
+    with_data = reduced.daily.loc[reduced.daily["t_last"].notna().to_numpy(), "day"]
+    cap = estimate_capacity(None, spec, rests=rests, config=capacity_config, pairs=pairs, levels_from=ready, at=times,
+                            months_with_data=with_data)
     now = cap.loc[at]
     value, low, high = _row_value(now, "capacity_ah")
     ref = float(spec.reference_capacity_ah)
     form = capacity_config.voltage_terms
-    label = _A1_LABELS["none" if form == "none" else "voltage"]
-    method = _METHODS[{"none": "A1", "every_pair": "A1 voltage", "every_pair_quadratic": "A1 quadratic"}[form]]
+    curve = partial_window(spec, capacity_config)
+    label = _A1_LABELS["curve" if curve else "none" if form == "none" else "voltage"]
+    method = _METHODS["A1 curve" if curve else {"none": "A1", "every_pair": "A1 voltage", "every_pair_quadratic": "A1 quadratic"}[form]]
     more = {}
-    if capacity_config.limits_share > 0.0:  # version 0.3
+    if curve:
+        more["cell_curve"] = (
+            f"{len(spec.ocv_curve)} points from {spec.ocv_curve[0][1]:g} V to {spec.ocv_curve[-1][1]:g} V per cell, "
+            f"hysteresis {spec.ocv_hysteresis_v:g} V, from the pack's documents"
+        )
+    elif capacity_config.limits_share > 0.0:  # version 0.3
         if spec.voltage_max_v is None or spec.voltage_min_v is None:
             label = f"{label}; {NOT_CHECKED}"
             more["voltage_limits"] = NOT_CHECKED

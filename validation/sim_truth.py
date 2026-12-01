@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import math
 import platform
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -43,6 +44,7 @@ PASS_RANGE = (0.85, 0.95)
 HELD_OUT = range(2000, 2200)  # version 0.3: fixed with its plan, before any result; judged once
 HELD_OUT_02 = range(1000, 1200)  # the run of version 0.2 (``results/sim/``); read before 0.3 was built, so no target of it
 DEVELOPMENT = range(0, 200)
+HELD_OUT_05 = range(4000, 4200)  # version 0.5: T5c, WP and T5d, fixed with its plan (§20.4), judged once on the owner's word
 HASHES = {
     "capacity_config_hash": config_hash(CapacityConfig()),
     "record_config_hash": config_hash(RecordConfig()),
@@ -64,15 +66,19 @@ class Recorder:
     """One pack of one case; ``frames()`` yields besslib frames and records the truth on the way.
 
     ``signals``: ``"measured"`` (the meter's) or ``"true"`` (no sensor error). ``on_month`` is
-    called with every ``MonthOut`` for anything else a check needs.
+    called with every ``MonthOut`` for anything else a check needs. ``curve``: whether ``spec`` keeps
+    the cell curve that ``sim.spec`` gives since version 0.5; without it (the default) the pack's
+    documents are those of a field system whose metadata has no curve, as every case had before 0.5.
     """
 
     def __init__(self, case, months: int, seed: int, overrides: dict | None = None, signals: str = "measured",
-                 on_month=None) -> None:
+                 on_month=None, curve: bool = False) -> None:
         self.data = sim.load_case(case, overrides)
         self.months, self.seed, self.signals, self.on_month = int(months), int(seed), signals, on_month
         self.pack, self.settings = sim.build(self.data, seed)
         self.spec = sim.spec(self.data, self.pack)
+        if not curve:
+            self.spec = replace(self.spec, ocv_curve=None, ocv_hysteresis_v=None)
         self.start = pd.Timestamp(self.settings.get("start", "2020-01-01"))
         self.ocv = OcvCurve(self.pack.cell.ocv_soc, self.pack.cell.ocv_v)
         self.voltage_gain = 0.0  # of the pack's meter; set when the run starts

@@ -22,9 +22,9 @@ For each system:
 
 Floats are written with a fixed format; two runs give identical files.
 
-With ``--settings 0.1 --out DIR`` (or ``0.2``, ``0.3``) the run uses the settings of release 0.1.0
-(or 0.2.0, 0.3.0) (``CapacityConfig().v0_1()``, ``RecordConfig().v0_1()``, or ``v0_2()``, ``v0_3()``) and
-writes to DIR (check F1, ``check_v03.py`` and ``check_v04.py``); the A1 comparison of step 5 then reads the phase 2 files of
+With ``--settings 0.1 --out DIR`` (or ``0.2``, ``0.3``, ``0.4``) the run uses the settings of release 0.1.0
+(or 0.2.0, 0.3.0, 0.4.0) (``CapacityConfig().v0_1()``, ``RecordConfig().v0_1()``, or ``v0_2()``, ``v0_3()``, ``v0_4()``) and
+writes to DIR (check F1, ``check_v03.py``, ``check_v04.py`` and ``check_v05.py``); the A1 comparison of step 5 then reads the phase 2 files of
 ``--phase2 DIR`` and is skipped without it.
 
 Usage:
@@ -147,8 +147,9 @@ def check_a1(system_id: int, reduced, spec, mask, config: CapacityConfig | None 
     phase2 = pd.read_csv(path, parse_dates=["time"]).set_index("time")
     rests = operating_rests(reduced.rests, spec, config, mask=mask)
     pairs = rest_pairs(rest_chain(rests, spec, config, mask=mask), config)
+    with_data = reduced.daily.loc[reduced.daily["t_last"].notna().to_numpy(), "day"]  # as the record reads them
     mine = estimate_capacity(None, spec, rests=rests, config=config, pairs=pairs, levels_from=levels_from(rests, config),
-                             at=phase2.index)
+                             at=phase2.index, months_with_data=with_data)
     columns = ["capacity_ah", "capacity_ah_low", "capacity_ah_high", "offset_current_a", "n_pairs"]
     different = 0
     for col in columns:
@@ -196,9 +197,9 @@ def main(argv: list[str]) -> None:
     config, record_config, out, phase2_dir = CapacityConfig(), RecordConfig(), OUT, PHASE2
     if "--settings" in argv:
         k = argv.index("--settings")
-        if argv[k + 1] not in ("0.1", "0.2", "0.3"):
-            sys.exit("--settings takes 0.1, 0.2 or 0.3 (releases 0.1.0 to 0.3.0); the default is the current settings")
-        release = {"0.1": "v0_1", "0.2": "v0_2", "0.3": "v0_3"}[argv[k + 1]]
+        if argv[k + 1] not in ("0.1", "0.2", "0.3", "0.4"):
+            sys.exit("--settings takes 0.1, 0.2, 0.3 or 0.4 (releases 0.1.0 to 0.4.0); the default is the current settings")
+        release = {"0.1": "v0_1", "0.2": "v0_2", "0.3": "v0_3", "0.4": "v0_4"}[argv[k + 1]]
         config, record_config, phase2_dir = getattr(config, release)(), getattr(record_config, release)(), None
         del argv[k : k + 2]
     if "--out" in argv:

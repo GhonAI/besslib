@@ -279,9 +279,20 @@ rest dominates ``C2``, so the band rests on the error of one rest whose size is 
 from the others; a zero offset of the current sensor does not cancel and is not in the
 band (a gain error cancels in the ratio).
 
+The *partial window* (version 0.5): with a documented cell curve, every rest gives its state of
+charge from its relaxed voltage (``rest_soc``), and a pair of consecutive rests has ``x = s_b -
+s_a``, of kind ``PAIR_PARTIAL``; the fit is the one above with regressors ``(x, x y, dt)``. The
+weights take each end's state-of-charge uncertainty. The voltage meter's gain moves every ``x``
+by ``g dx_dg``, the same for all pairs, so averaging does not reduce it; ``solve`` carries it to
+the estimate to first order (JCGM 100:2008, 5.1.2) through two more fixed sums, ``gv0`` and
+``gv1``. Plett, US 8041522 B2 (2011), forms capacity from two state-of-charge estimates and the
+charge between them by recursive total least squares; with Orear's effective variance this fit
+is its first-order form while ``sigma_x`` is small against the spread of ``x``.
+
 Portability rule: plain float arithmetic, a fixed-size state (arrays of length 7, 8, 49
-and 3136, and eight more floats for the voltage references; for the ratio fit 2, 3, 4, 9 and 36), no numpy, no pandas, no growing containers, no
-recursion, no exceptions for control flow. Each class maps to a C struct, each function
+and 3136, two more of length 7 for the voltage gain, and eight more floats for the voltage references; for the ratio fit 2, 3, 4, 9 and 36), no numpy, no pandas, no growing containers, no
+recursion, no exceptions for control flow. The cell curve is a table of at most ``CURVE_MAX``
+points, read by a bounded binary search. Each class maps to a C struct, each function
 to a C function. The test vectors live in ``tests/vectors/``.
 """
 
@@ -306,6 +317,8 @@ LEVELS_CROSSED = 12  # set by the caller: the core sees pairs, not the levels (v
 WRONG_SIGN = 13  # version 0.2
 ABOVE_FULL = 14  # set by the caller: the core sees pairs, not the rests (version 0.3)
 INSIDE_LIMITS = 15  # set by the caller, against the pack's documented limits (version 0.3)
+TOO_FLAT = 16  # set by the caller: the rests it left out for the curve's slope (version 0.5)
+NO_DATA = 17  # set by the caller: the date's month holds no data (version 0.5)
 
 STATUS_TEXT = {
     OK: "estimated",
@@ -332,6 +345,8 @@ STATUS_TEXT = {
     INSIDE_LIMITS: (
         "not possible from this data: the full or the empty level lies too far inside the documented voltage limits"
     ),
+    TOO_FLAT: "not possible from this data: the rests lie where the given curve is too flat for its hysteresis",
+    NO_DATA: "not possible from this data: no data in this month",
 }
 
 #: Relative rounding tolerance of the band's sums, for 64-bit arithmetic. A 32-bit port
@@ -360,6 +375,7 @@ PAIR_FE = 1
 PAIR_EF = 2
 PAIR_FF = 3
 PAIR_EE = 4
+PAIR_PARTIAL = 5  # version 0.5: two rests read through the cell curve; x is their change of state of charge
 
 #: Bits of ``Estimate.terms``: which optional terms the solve used.
 TERM_TREND = 1
@@ -369,6 +385,9 @@ TERM_FULL2 = 8
 TERM_EMPTY2 = 16
 
 _NEVER = -1.0e30
+
+#: Most points of the cell curve (``besslib.frames.OCV_CURVE_MAX_POINTS``).
+CURVE_MAX = 101
 
 
 class Fit:
@@ -395,7 +414,9 @@ class Fit:
     ``wu_f``, ``su_f``, ``wu_e``, ``su_e`` are the decayed sums ``sum lambda`` and ``sum
     lambda (u - r0)`` over the full and the empty rests seen. ``gain`` is 1 when the band of
     the main quantity carries the gain term: always for the capacity fit, for the fade fit
-    with ``gain_term`` (version 0.4).
+    with ``gain_term`` (version 0.4). ``gv0`` = sum lambda w a dx_dg and ``gv1`` = sum lambda w a
+    dx_dg y (version 0.5): the first-order change of every pair's ``x`` per unit of the voltage
+    meter's gain, for the band's voltage term (``solve``).
     """
 
     __slots__ = (
@@ -404,7 +425,7 @@ class Fit:
         "a", "h", "c", "l", "ly", "yl", "yy1", "s4", "s4l",
         "m", "m_lag", "m_cross", "m_same", "m_ff", "m_ee", "m2", "m2_lag", "m2_ll", "n", "y_min", "y_max",
         "prev_ok", "prev_linked", "prev_a", "prev_q", "prev_w", "prev_t", "prev_z",
-        "r0_f", "r0_e", "has_r0_f", "has_r0_e", "wu_f", "su_f", "wu_e", "su_e",
+        "r0_f", "r0_e", "has_r0_f", "has_r0_e", "wu_f", "su_f", "wu_e", "su_e", "gv0", "gv1",
     )
 
     def __init__(
@@ -471,6 +492,8 @@ class Fit:
         self.su_f = 0.0  # decayed sum of lambda (u - r0_f) over the full rests seen
         self.wu_e = 0.0
         self.su_e = 0.0
+        self.gv0 = [0.0] * P_MAX  # sum lambda w a dx_dg (version 0.5)
+        self.gv1 = [0.0] * P_MAX  # sum lambda w a dx_dg y
 
 
 def capacity_state(
@@ -528,6 +551,8 @@ def decay(state: Fit, t_days: float) -> None:
         state.h[k] *= f
         state.ly[k] *= f
         state.yl[k] *= f
+        state.gv0[k] *= f
+        state.gv1[k] *= f
     state.c *= f
     state.yy1 *= f
     state.m *= f
@@ -582,6 +607,7 @@ def update(
     u_start: float = 0.0,
     u_end: float = 0.0,
     kind: int = PAIR_FROM_X,
+    dx_dg: float = 0.0,
 ) -> None:
     """Add one pair that ends at ``t_days`` (pairs in time order).
 
@@ -590,6 +616,10 @@ def update(
     (volts); they are used only by a state with voltage terms, which also needs the
     ``kind`` (one of the ``PAIR_`` codes) to know each end's kind. With ``PAIR_FROM_X``
     and ``x = 0`` the ends' kinds are not known and the pair gets no voltage term.
+    ``PAIR_PARTIAL`` (version 0.5): ``x`` is the change of state of charge read through the cell
+    curve; the pair counts as a full-to-empty or empty-to-full pair for the minimum numbers and the
+    memory time, gets no voltage term and no sign check, and ``dx_dg`` (the change of its ``x`` per
+    unit of the voltage meter's gain, ``rest_soc``) enters the sums of the band's voltage term.
     """
     decay(state, t_days)
     if state.has_t0 == 0:
@@ -605,7 +635,7 @@ def update(
     du_e = 0.0
     du_f2 = 0.0
     du_e2 = 0.0
-    if state.voltage != 0 and pk != PAIR_FROM_X:
+    if state.voltage != 0 and pk != PAIR_FROM_X and pk != PAIR_PARTIAL:
         fa = 0  # 1 when the rest at the start (a) or the end (b) is full
         fb = 0
         if pk == PAIR_FE or pk == PAIR_FF:
@@ -656,6 +686,8 @@ def update(
         for k in range(p):
             state.a[P_MAX * r + k] += w * row[r] * row[k]
         state.h[r] += w * row[r] * q_ah
+        state.gv0[r] += w * row[r] * dx_dg
+        state.gv1[r] += w * row[r] * dx_dg * y
     state.c += w * q_ah * q_ah
     for r in range(p):
         for s in range(p):
@@ -703,7 +735,7 @@ def update(
     state.prev_t = t_days
     state.m += 1.0
     state.m2 += 1.0
-    if pk == PAIR_FE or pk == PAIR_EF:
+    if pk == PAIR_FE or pk == PAIR_EF or pk == PAIR_PARTIAL:
         state.m_cross += 1.0
         state.t_last_cross = t_days
         if y < state.y_min:
@@ -812,6 +844,63 @@ def t_quantile(z: float, nu: float) -> float:
     return z + g1 / nu + g2 / (nu * nu) + g3 / (nu * nu * nu)
 
 
+def _segment(n: int, curve_v: list, u: float) -> int:
+    """The first point of the curve's segment that holds ``u`` (bounded binary search, at most eight
+    steps for ``CURVE_MAX`` points); the first or the last segment outside the curve."""
+    lo = 0
+    hi = n - 1
+    for _ in range(8):
+        if hi - lo <= 1:
+            break
+        mid = (lo + hi) // 2
+        if curve_v[mid] <= u:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def curve_soc(n: int, curve_soc_: list, curve_v: list, u: float) -> float:
+    """The curve's state of charge at ``u``, straight lines between the points, held at the ends outside it."""
+    if u <= curve_v[0]:
+        return curve_soc_[0]
+    if u >= curve_v[n - 1]:
+        return curve_soc_[n - 1]
+    lo = _segment(n, curve_v, u)
+    return curve_soc_[lo] + (u - curve_v[lo]) * (curve_soc_[lo + 1] - curve_soc_[lo]) / (curve_v[lo + 1] - curve_v[lo])
+
+
+def rest_soc(n: int, curve_soc_: list, curve_v: list, u: float, hysteresis_v: float, gain_sigma: float, out: list) -> int:
+    """The state of charge of one rest from its relaxed cell voltage ``u`` (version 0.5).
+
+    The curve is ``n`` points (2 to ``CURVE_MAX``) of state of charge ``curve_soc_`` and volts
+    ``curve_v``, both rising, read as straight lines between them. Writes into ``out``: ``out[0]`` the
+    state of charge ``s``; ``out[1]`` its standard uncertainty, the half spread of the states the
+    curve gives across the voltage's own uncertainty, ``(s(u + d) - s(u - d)) / 2`` with ``d =
+    sqrt(h^2 + (gain_sigma u)^2)``, ``h`` the documented hysteresis half-width: where the curve is
+    straight over that interval this is ``d / slope``, the first-order form (JCGM 100:2008, 5.1.2);
+    where it bends (a knot of a flat curve), a rest read on the steep side of the knot still gets the
+    spread of the flat side; ``out[2]`` the change of ``s`` per unit of the voltage meter's gain, ``u /
+    slope`` with the segment's slope. Returns 0, with NaN written, when ``u`` is not finite, lies
+    outside the curve (no state can be read from it), or ``n`` is out of range.
+    """
+    out[0] = math.nan
+    out[1] = math.nan
+    out[2] = math.nan
+    if n < 2 or n > CURVE_MAX or not math.isfinite(u):
+        return 0
+    if u < curve_v[0] or u > curve_v[n - 1]:
+        return 0
+    lo = _segment(n, curve_v, u)
+    slope = (curve_v[lo + 1] - curve_v[lo]) / (curve_soc_[lo + 1] - curve_soc_[lo])
+    gu = gain_sigma * u
+    d = math.sqrt(hysteresis_v * hysteresis_v + gu * gu)
+    out[0] = curve_soc_[lo] + (u - curve_v[lo]) / slope
+    out[1] = 0.5 * (curve_soc(n, curve_soc_, curve_v, u + d) - curve_soc(n, curve_soc_, curve_v, u - d))
+    out[2] = u / slope
+    return 1
+
+
 class Estimate:
     """The result of ``solve`` (the C port's output struct).
 
@@ -918,6 +1007,7 @@ def solve(
     min_span_years: float,
     min_cross_trend: float = 0.0,
     min_quad: float = 0.0,
+    voltage_gain: float = 0.0,
 ) -> Estimate:
     """The estimate at ``t_days`` (the state is decayed to it first).
 
@@ -935,6 +1025,14 @@ def solve(
     the decayed count of full-to-empty and empty-to-full pairs is below
     ``min_cross_trend``, and a quadratic voltage term while its kind's decayed count of
     rests with a voltage is below ``min_quad``.
+
+    ``voltage_gain`` (version 0.5) is the relative standard uncertainty of the voltage meter's gain.
+    With it, the band of the main quantity also carries the change of the estimate that gain would
+    make, to first order (JCGM 100:2008, 5.1.2): a gain ``g`` moves each pair's ``x`` by ``g
+    dx_dg``, so the parameters move by ``-A^-1 sum lambda w a C_k dx_dg`` with ``C_k = c0 + r y_k``
+    the capacity at the pair (the residuals' own share is of second order). With the state's sums
+    ``gv0`` and ``gv1`` that is ``-A^-1 (c0 gv0 + r gv1)``, over the terms used. The term is
+    added in quadrature with the normal quantile, as the current gain's.
 
     The capacity fit's main quantity is the capacity at the date, read at the reference
     voltages at the date (``u_full``, ``u_empty``), with the gradient of the module
@@ -1176,10 +1274,27 @@ def solve(
     sys_part = 0.0
     if state.gain != 0:
         sys_part = gain_error * value
-    half = math.sqrt(k * k * s_main * s_main + z * z * sys_part * sys_part)
+    # The voltage meter's gain (version 0.5), to first order.
+    v_part = 0.0
+    if voltage_gain > 0.0:
+        th_y = 0.0  # the trend of the capacity, when the solve uses it
+        for i in range(pe):
+            if state.trend != 0 and act[i] == 1:
+                th_y = th[i]
+        acc_v = 0.0
+        for i in range(pe):
+            d = 0.0
+            for k2 in range(pe):
+                d -= inv[P_MAX * i + k2] * (th[0] * state.gv0[act[k2]] + th_y * state.gv1[act[k2]])
+            if main < 0:
+                acc_v += grad[i] * d
+            elif i == main:
+                acc_v = d
+        v_part = voltage_gain * acc_v
+    half = math.sqrt(k * k * s_main * s_main + z * z * sys_part * sys_part + z * z * v_part * v_part)
     if state.fade == 0:
         out.theta[I_C] = value
-        out.sigma[I_C] = math.sqrt(s_main * s_main + sys_part * sys_part)
+        out.sigma[I_C] = math.sqrt(s_main * s_main + sys_part * sys_part + v_part * v_part)
     out.low = value - half
     out.high = value + half
     if state.fade == 0 and state.plausibility != 0 and (value <= 0.0 or out.low <= 0.0):

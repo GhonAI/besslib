@@ -54,7 +54,7 @@ import pandas as pd
 from besslib.frames import PackSpec
 from besslib.soh import _core
 from besslib.soh.config import CapacityConfig, config_hash
-from besslib.soh.rests import find_rests, rest_chain, rest_pairs
+from besslib.soh.rests import find_rests, partial_soc, partial_window, rest_chain, rest_pairs
 from besslib.soh.rests import levels_from as rest_levels_from
 
 _EPOCH = pd.Timestamp("2000-01-01")
@@ -70,7 +70,8 @@ def _z(level: float) -> float:
 
 
 #: The core's codes of the pair kinds in ``rests.rest_pairs``.
-_KIND_CODES = {"F->E": _core.PAIR_FE, "E->F": _core.PAIR_EF, "F->F": _core.PAIR_FF, "E->E": _core.PAIR_EE}
+_KIND_CODES = {"F->E": _core.PAIR_FE, "E->F": _core.PAIR_EF, "F->F": _core.PAIR_FF, "E->E": _core.PAIR_EE,
+               "P": _core.PAIR_PARTIAL}
 
 #: The core's codes of ``CapacityConfig.voltage_terms``.
 _VOLTAGE_CODES = {"none": 0, "every_pair": 1, "every_pair_quadratic": 2}
@@ -87,6 +88,7 @@ def _columns(pairs: pd.DataFrame):
         kind = np.full(n, _core.PAIR_FROM_X, dtype=int)
     u_a = pairs["u_start"].to_numpy(float) if "u_start" in pairs else np.zeros(n)
     u_b = pairs["u_end"].to_numpy(float) if "u_end" in pairs else np.zeros(n)
+    dg = pairs["dx_dg"].to_numpy(float) if "dx_dg" in pairs else np.zeros(n)
     return (
         days(pairs["t_end"]),
         pairs["x"].to_numpy(float),
@@ -98,15 +100,21 @@ def _columns(pairs: pd.DataFrame):
         kind,
         u_a,
         u_b,
+        dg,
     )
 
 
-def _new_state(spec: PackSpec, config: CapacityConfig) -> _core.Fit:
+def _partial_pairs(pairs: pd.DataFrame) -> bool:
+    """Whether a pair table is of the partial window (version 0.5): every pair of kind ``P``."""
+    return "kind" in pairs and len(pairs) > 0 and bool((pairs["kind"] == "P").all())
+
+
+def _new_state(spec: PackSpec, config: CapacityConfig, partial: bool = False) -> _core.Fit:
     return _core.capacity_state(
         spec.nominal_capacity_ah,
         config.tau_days,
         int(config.local_trend),
-        _VOLTAGE_CODES[config.voltage_terms],
+        0 if partial else _VOLTAGE_CODES[config.voltage_terms],
         int(config.band_forgetting),
         int(config.plausibility),
     )
@@ -136,7 +144,7 @@ def voltage_terms(pairs: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, float, f
     (``besslib.soh._core``); an end whose voltage is not finite gives 0, and a pair whose
     kinds are not known gives 0 for both.
     """
-    _, x, _, _, _, _, _, kind, u_a, u_b = _columns(pairs)
+    _, x, _, _, _, _, _, kind, u_a, u_b, _ = _columns(pairs)
     kind = _kinds(kind, x)
     du_f, du_e, r0f, r0e, _, _ = _voltage_parts(kind, u_a, u_b)
     return du_f, du_e, r0f, r0e
@@ -145,7 +153,7 @@ def voltage_terms(pairs: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, float, f
 def quadratic_terms(pairs: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """The quadratic voltage terms ``du_f2``, ``du_e2`` of every pair, as the core forms them
     (``besslib.soh._core``): as ``voltage_terms``, with the square of each end's difference."""
-    _, x, _, _, _, _, _, kind, u_a, u_b = _columns(pairs)
+    _, x, _, _, _, _, _, kind, u_a, u_b, _ = _columns(pairs)
     kind = _kinds(kind, x)
     _, _, _, _, da, db = _voltage_parts(kind, u_a, u_b)
     return _end_terms(kind, da * da, db * db)
@@ -195,11 +203,11 @@ def _regressors(state: _core.Fit, x, dt, du_f, du_e, du_f2, du_e2, y) -> list:
 
 def capacity_state_at(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfig, t_days: float) -> _core.Fit:
     """The core state at ``t_days``, built from sums in one step (the batch path)."""
-    t, x, dt, q, sq, sx, linked, kind, u_a, u_b = _columns(pairs)
+    t, x, dt, q, sq, sx, linked, kind, u_a, u_b, dg = _columns(pairs)
     keep = t <= t_days
     t, x, dt, q, sq, sx, linked = t[keep], x[keep], dt[keep], q[keep], sq[keep], sx[keep], linked[keep]
-    kind, u_a, u_b = _kinds(kind[keep], x), u_a[keep], u_b[keep]
-    state = _new_state(spec, config)
+    kind, u_a, u_b, dg = _kinds(kind[keep], x), u_a[keep], u_b[keep], dg[keep]
+    state = _new_state(spec, config, _partial_pairs(pairs))
     state.t_last = t_days
     if len(t) == 0:
         return state
@@ -263,6 +271,8 @@ def capacity_state_at(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfi
                     state.s4[idx] = float(s4[r, k, i, j])
                     state.s4l[idx] = float(s4l[r, k, i, j])
         state.h[r] = float(h[r])
+        state.gv0[r] = float((lw * rows[:, r] * dg).sum())
+        state.gv1[r] = float((lw * rows[:, r] * dg * y).sum())
         state.ly[r] = float((lv * qc * prev[:, r]).sum())
         state.yl[r] = float((lv * cur[:, r] * qp).sum())
     state.c = float((lw * q * q).sum())
@@ -272,7 +282,7 @@ def capacity_state_at(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfi
     state.m2 = float((lam * lam).sum())
     state.m2_lag = float(lg2.sum())
     state.m2_ll = float(lg2[lag[prev_i]].sum())
-    cross = (kind == _core.PAIR_FE) | (kind == _core.PAIR_EF)
+    cross = (kind == _core.PAIR_FE) | (kind == _core.PAIR_EF) | (kind == _core.PAIR_PARTIAL)
     state.m_cross = float(lam[cross].sum())
     state.m_same = float(lam[~cross].sum())
     state.m_ff = float(lam[kind == _core.PAIR_FF].sum())
@@ -299,25 +309,33 @@ def capacity_state_at(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfi
 
 def run_core(pairs: pd.DataFrame, spec: PackSpec, config: CapacityConfig, at) -> list:
     """The step-by-step path: one ``_core.update`` per pair, ``_core.solve`` at each time in ``at``."""
-    t, x, dt, q, sq, sx, linked, kind, u_a, u_b = _columns(pairs)
+    t, x, dt, q, sq, sx, linked, kind, u_a, u_b, dg = _columns(pairs)
     queries = sorted(zip(days(at), range(len(at))))
     z = _z(config.level)
-    state = _new_state(spec, config)
+    partial = _partial_pairs(pairs)
+    state = _new_state(spec, config, partial)
     out = [None] * len(queries)
     k = 0
     for tq, j in queries:
         while k < len(t) and t[k] <= tq:
             _core.update(
                 state, float(t[k]), float(x[k]), float(dt[k]), float(q[k]), float(sq[k]), float(sx[k]), int(linked[k]),
-                float(u_a[k]), float(u_b[k]), int(kind[k]),
+                float(u_a[k]), float(u_b[k]), int(kind[k]), float(dg[k]),
             )
             k += 1
-        out[j] = _solve(state, float(tq), z, config)
+        out[j] = _solve(state, float(tq), z, config, partial)
     return out
 
 
-def _solve(state: _core.Fit, t: float, z: float, config: CapacityConfig) -> _core.Estimate:
+def _solve(state: _core.Fit, t: float, z: float, config: CapacityConfig, partial: bool = False) -> _core.Estimate:
+    """The core's solve with the settings. ``partial`` (version 0.5): pairs of the partial window, which
+    have no same-kind pairs, and whose band carries the voltage meter's gain."""
     gain = config.gain_error / math.sqrt(3.0) if config.gain_rectangular else config.gain_error
+    if partial:
+        return _core.solve(
+            state, t, z, gain, config.min_cross, 0.0, config.fade_min_span_years, config.trend_min_cross,
+            config.quad_min_rests, config.voltage_gain_error / math.sqrt(3.0),
+        )
     return _core.solve(
         state, t, z, gain, config.min_cross, config.min_same, config.fade_min_span_years, config.trend_min_cross,
         config.quad_min_rests,
@@ -333,6 +351,7 @@ def estimate_capacity(
     mask=None,
     pairs: pd.DataFrame | None = None,
     levels_from: pd.Timestamp | None = None,
+    months_with_data=None,
 ) -> pd.DataFrame:
     """Usable capacity with its band at each time in ``at``.
 
@@ -358,6 +377,15 @@ def estimate_capacity(
         Taken from ``rests`` (or ``frame``) when they are given; with ``pairs`` alone it
         must be passed to be known. Before it, the status says that the record has not
         enough history yet to set the levels.
+    months_with_data
+        The calendar months in which the record has data (anything ``pd.PeriodIndex`` with
+        ``freq="M"`` takes, such as the first day of each month). Default: the months of
+        ``frame``'s index when a frame is given; otherwise unknown. With
+        ``config.refuse_no_data`` (version 0.5) a date whose month is not among them, and which
+        the fit would otherwise give as estimated, is ``not possible from this data: no data in
+        this month``: the fit with forgetting would carry its last value across the gap. A date
+        refused for another reason keeps that reason. When the months are not known the rule is
+        not checked.
 
     Returns
     -------
@@ -388,14 +416,34 @@ def estimate_capacity(
     documented limits nothing tells a pack that never reaches full from one that does:
     full and empty are then the ends of the observed window, and the Annex VII record says
     so (``besslib.soh.record``).
+
+    The partial window (version 0.5, ``config.partial_window`` with ``spec.ocv_curve``): the pairs
+    are of consecutive accepted rests read through the documented cell curve (``rests.rest_chain``),
+    so the estimate needs no full or empty rest and no level: the level rules above do not apply.
+    The capacity is the one between state of charge 0 and 1 of that curve. Its band also carries
+    the voltage meter's gain error (``config.voltage_gain_error``). Where too few pairs remain, the
+    status says that the rests lie where the curve is too flat for its hysteresis when the slope
+    rule (``config.pw_soc_sigma_max``) left out at least one accepted rest of ``rests`` within the
+    memory time before the date, and that there are too few events in memory otherwise.
     """
     config = config or CapacityConfig()
+    partial = partial_window(spec, config)
     if pairs is None:
         if rests is None:
             if frame is None:
                 raise ValueError("give a frame, rests or pairs")
             rests = find_rests(frame, spec, config)
         pairs = rest_pairs(rest_chain(rests, spec, config, mask=mask), config)
+    if len(pairs) and partial != _partial_pairs(pairs):
+        raise ValueError(
+            "the pairs do not match the settings: with a cell curve in spec and config.partial_window the pairs are "
+            "of the partial window (rests.rest_chain with the same spec and config), otherwise of full and empty rests"
+        )
+    if months_with_data is None and frame is not None and len(frame.index):
+        months_with_data = frame.index
+    no_data = None
+    if config.refuse_no_data and months_with_data is not None:
+        have = set(pd.PeriodIndex(pd.DatetimeIndex(months_with_data), freq="M"))
     if levels_from is None and rests is not None:
         levels_from = rest_levels_from(rests, config)
     ready = float(days([levels_from])[0]) if levels_from is not None and pd.notna(levels_from) else -np.inf
@@ -405,15 +453,22 @@ def estimate_capacity(
             raise ValueError("no data to estimate from")
         at = pd.date_range(pd.Timestamp(min(times)).normalize(), pd.Timestamp(max(times)), freq="ME")
     at = pd.DatetimeIndex(at)
+    if config.refuse_no_data and months_with_data is not None:
+        no_data = ~np.array([p in have for p in pd.PeriodIndex(at, freq="M")], dtype=bool)
     z = _z(config.level)
-    crossed = _levels_crossed(rests, days(at)) if config.plausibility and rests is not None else None
+    crossed = _levels_crossed(rests, days(at)) if config.plausibility and rests is not None and not partial else None
     inside = above = None
-    if rests is not None:
+    if rests is not None and not partial:
         inside = _inside_limits(rests, spec, config, days(at))
         above = _above_full(rests, config, days(at))
+    flat = _left_out(rests, spec, config, days(at)) if partial and rests is not None else None
     rows = []
     for k, t in enumerate(days(at)):
-        if t < ready:
+        if partial:
+            est = _solve(capacity_state_at(pairs, spec, config, float(t)), float(t), z, config, True)
+            if est.status in (_core.TOO_FEW_FULL_EMPTY, _core.STALE):
+                est.status = _core.TOO_FLAT if flat is not None and flat[k] else _core.TOO_FEW_EVENTS
+        elif t < ready:
             est = _core.Estimate()
             est.status = _core.NO_LEVELS
         elif crossed is not None and crossed[k]:
@@ -427,11 +482,30 @@ def estimate_capacity(
             est.status = _core.ABOVE_FULL
         else:
             est = _solve(capacity_state_at(pairs, spec, config, float(t)), float(t), z, config)
+        if no_data is not None and no_data[k] and est.status == _core.OK:
+            est = _core.Estimate()
+            est.status = _core.NO_DATA
         rows.append(estimate_row(est, spec))
     out = pd.DataFrame(rows, index=at)
     out.index.name = "time"
     out.attrs["pairs"] = pairs
     out.attrs["config_hash"] = config_hash(config)
+    return out
+
+
+def _left_out(rests: pd.DataFrame, spec: PackSpec, config: CapacityConfig, t_days: np.ndarray) -> np.ndarray:
+    """Per date: the slope rule of the partial window left out at least one accepted rest within the
+    memory time before it (version 0.5): a rest whose state of charge was read, with an uncertainty
+    above ``config.pw_soc_sigma_max`` (not one without a voltage or outside the curve)."""
+    acc = rests[rests["accepted"].to_numpy(dtype=bool)] if len(rests) else rests
+    if not len(acc):
+        return np.zeros(len(t_days), dtype=bool)
+    soc = partial_soc(acc, spec, config)
+    flat = (soc["soc_sigma"] > config.pw_soc_sigma_max).to_numpy(dtype=bool)
+    gone = days(acc["start"])[flat]
+    out = np.zeros(len(t_days), dtype=bool)
+    for k, t in enumerate(t_days):
+        out[k] = bool(((gone <= t) & (gone > t - config.tau_days)).any())
     return out
 
 
@@ -596,20 +670,21 @@ def fade_rate(
     """
     config = config or CapacityConfig()
     ref = spec.reference_capacity_ah
-    t, x, dt, q, sq, sx, linked, kind, u_a, u_b = _columns(pairs)
+    t, x, dt, q, sq, sx, linked, kind, u_a, u_b, dg = _columns(pairs)
     out = {"reference_capacity_ah": ref, "config_hash": config_hash(config), "n_pairs": int(len(t))}
     t0 = float(t[0]) if len(t) else 0.0
+    partial = _partial_pairs(pairs)
     state = _core.fade_state(
-        spec.nominal_capacity_ah, t0, _VOLTAGE_CODES[config.voltage_terms], int(config.band_forgetting), int(config.plausibility),
-        int(config.fade_gain_term),
+        spec.nominal_capacity_ah, t0, 0 if partial else _VOLTAGE_CODES[config.voltage_terms], int(config.band_forgetting),
+        int(config.plausibility), int(config.fade_gain_term),
     )
     for k in range(len(t)):
         _core.update(
             state, float(t[k]), float(x[k]), float(dt[k]), float(q[k]), float(sq[k]), float(sx[k]), int(linked[k]),
-            float(u_a[k]), float(u_b[k]), int(kind[k]),
+            float(u_a[k]), float(u_b[k]), int(kind[k]), float(dg[k]),
         )
     z = _z(config.level)
-    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config)
+    est = _solve(state, float(t[-1]) if len(t) else 0.0, z, config, partial)
     out.update(
         status=_core.STATUS_TEXT[est.status],
         span_years=est.span_years,

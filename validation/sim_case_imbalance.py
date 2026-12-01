@@ -110,6 +110,8 @@ def summary(table: pd.DataFrame) -> list[dict]:
         r.update(pass_if="information", passed="")
         rows.append(r)
         rows.append(common.r_row(setting, t, judged=setting.endswith("-balance")))
+        if "estimated_months_04" in t:  # version 0.5: R against release 0.4.0
+            rows.append(common.r_row(setting, t, judged=setting.endswith("-balance"), against="04"))
         n = len(t)
         rows.append(common.info_row(
             "T2c", f"{setting}: usable capacity lost to imbalance, and the groups that limit the stops",

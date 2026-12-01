@@ -181,7 +181,7 @@ def x0(ids, folder: Path) -> list[dict]:
             different.append(f"{phase}/{name}")
     out = []
     if compared == 0:
-        out.append(row("X0 files", pass_if, "no 0.1 result files", None,
+        out.append(row("X0 files", pass_if, "no 0.1 result files", False,
                        f"run run_capacity.py and run_annex_vii.py with --settings 0.1 --out into {folder}/phase2 and /phase3"))
     else:
         note = f"{len(systems)} systems compared; {allowed} records differ only in the A3 text and in keys 0.2 adds"

@@ -49,16 +49,16 @@ def sim_sample(folder: Path) -> list[dict]:
     from besslib.soh.config import CapacityConfig, RecordConfig, config_hash
 
     v03 = ROOT / "validation" / "results" / "sim_v03"
-    today = (config_hash(CapacityConfig()), config_hash(RecordConfig()))
+    today = (config_hash(CapacityConfig().v0_4()), config_hash(RecordConfig()))  # release 0.4.0's settings
     then = (config_hash(CapacityConfig().v0_3()), config_hash(RecordConfig().v0_3()))
-    off = config_hash(CapacityConfig().with_(fade_gain_term=False))
+    off = config_hash(CapacityConfig().v0_4().with_(fade_gain_term=False))
     skip = {"capacity_config_hash", "record_config_hash", "machine", "seed_set"}
     files, packs, values, wrong, differ, seeds, machines = 0, 0, 0, 0, [], set(), set()
     for path in sorted(folder.glob("*.csv")):
         new = pd.read_csv(path, keep_default_na=False, na_values=[""], dtype=str)
         old = pd.read_csv(v03 / path.name, keep_default_na=False, na_values=[""], dtype=str)
         if set(zip(new["capacity_config_hash"], new["record_config_hash"])) != {today}:
-            raise SystemExit(f"{path}: not today's settings {today}")
+            raise SystemExit(f"{path}: not release 0.4.0's settings {today}")
         if set(zip(old["capacity_config_hash"], old["record_config_hash"])) != {then}:
             raise SystemExit(f"sim_v03/{path.name}: not version 0.3's settings {then}")
         old = old[old["seed"].isin(set(new["seed"]))]
@@ -82,7 +82,7 @@ def sim_sample(folder: Path) -> list[dict]:
         "Simulator sample at 0.4", "0 values differ from version 0.3's held-out run",
         f"{wrong} of {values} values differ "
         f"in {packs} packs ({files} cases, seeds {min(seeds)}-{max(seeds)})" if seeds else "no sample", ok,
-        f"today's settings {today[0]} with fade_gain_term off hash to 0.3's {off}; columns compared: all but the "
+        f"0.4's settings {today[0]} with fade_gain_term off hash to 0.3's {off}; columns compared: all but the "
         f"hashes, the machine and the seed set; computed on {', '.join(sorted(machines))}; "
         + ("; ".join(differ) if differ else "so version 0.3's held-out run (sim_v03/, seeds 2000-2199) and its R, T6a and W stand for 0.4"),
     )]

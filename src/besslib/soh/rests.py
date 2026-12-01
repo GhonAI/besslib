@@ -15,6 +15,10 @@ Every rest also gets an open-circuit voltage from a two-RC relaxation fit (Suppl
 Eq. 2-5), with bounded time constants found on a grid. It is the level near the end of
 the fitted part of the rest, at most ``ocv_fit_max_min`` after its start; the capacity
 fit's voltage terms read it.
+
+With a documented cell curve (``PackSpec.ocv_curve``) and ``CapacityConfig.partial_window``
+(version 0.5), the chain holds every accepted rest instead, each with the state of charge its
+relaxed voltage reads on the curve (``partial_soc``); consecutive rests make the pairs.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from besslib.frames import PackSpec, check_frame
+from besslib.soh import _core
 from besslib.soh.config import CapacityConfig
 
 #: Columns of the rest table.
@@ -416,14 +421,62 @@ CHAIN_COLUMNS = [
     "ocv_v", "duration_min",
 ]
 
+#: Columns the chain of the partial window adds (version 0.5).
+PARTIAL_COLUMNS = ["soc", "soc_sigma", "soc_dg"]
+
+
+def partial_window(spec: PackSpec, config: CapacityConfig | None = None) -> bool:
+    """Whether the capacity fit reads every rest through the documented cell curve (version 0.5):
+    ``config.partial_window`` and a curve in ``spec``."""
+    config = config or CapacityConfig()
+    return bool(config.partial_window) and spec.ocv_curve is not None
+
+
+def partial_soc(rests: pd.DataFrame, spec: PackSpec, config: CapacityConfig | None = None) -> pd.DataFrame:
+    """The state of charge of each rest read on the documented cell curve (version 0.5).
+
+    For every row of ``rests``: ``soc`` (the curve's state of charge at the relaxed cell voltage,
+    ``ocv_v / cells_in_series``), ``soc_sigma`` (its standard uncertainty: half the spread of the states
+    the curve gives across ``u +- d``, ``d = sqrt(h^2 + (a u / sqrt(3))^2)``, ``h`` =
+    ``spec.ocv_hysteresis_v``, ``a`` = ``config.voltage_gain_error``; ``d / slope`` where the curve is
+    straight there), ``soc_dg`` (its change per unit of the voltage meter's gain) and ``soc_used``: the
+    rest is accepted, its voltage lies on the curve, and ``soc_sigma`` is at most
+    ``config.pw_soc_sigma_max``. The arithmetic is the core's (``besslib.soh._core.rest_soc``).
+    """
+    config = config or CapacityConfig()
+    if spec.ocv_curve is None:
+        raise ValueError("partial_soc needs the documented cell curve (PackSpec.ocv_curve)")
+    curve_s = [float(a) for a, _ in spec.ocv_curve]
+    curve_v = [float(b) for _, b in spec.ocv_curve]
+    n = len(curve_s)
+    h = float(spec.ocv_hysteresis_v)
+    gain = config.voltage_gain_error / math.sqrt(3.0)
+    u = rests["ocv_v"].to_numpy(float) / float(spec.cells_in_series)
+    out = np.full((len(u), 3), np.nan)
+    buf = [0.0, 0.0, 0.0]
+    for k in range(len(u)):
+        _core.rest_soc(n, curve_s, curve_v, float(u[k]), h, gain, buf)
+        out[k] = buf
+    accepted = rests["accepted"].to_numpy(bool) if "accepted" in rests else np.ones(len(u), dtype=bool)
+    with np.errstate(invalid="ignore"):
+        used = accepted & np.isfinite(out[:, 0]) & (out[:, 1] <= config.pw_soc_sigma_max)
+    return pd.DataFrame({"soc": out[:, 0], "soc_sigma": out[:, 1], "soc_dg": out[:, 2], "soc_used": used}, index=rests.index)
+
 
 def rest_chain(
     rests: pd.DataFrame,
     spec: PackSpec,
     config: CapacityConfig | None = None,
     mask: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None,
+    partial: bool | None = None,
 ) -> pd.DataFrame:
     """The full and empty rests in time order, split into linked runs (segments).
+
+    With the partial window (``partial_window(spec, config)``, version 0.5) the chain holds every
+    accepted rest whose state of charge the curve reads well enough (``partial_soc``: ``soc_used``),
+    of kind ``rest``, with the columns ``PARTIAL_COLUMNS``; a rest left out does not break a link.
+    ``partial=False`` asks for the full and empty rests whatever the settings (the loops of the
+    round-trip efficiency need them).
 
     Rests inside a ``mask`` interval are removed. A new segment starts at the first rest,
     after a masked interval (``reason = "mask"``), after more than ``max_missing_s``
@@ -432,7 +485,15 @@ def rest_chain(
     measured inside a masked interval reaches the estimator.
     """
     config = config or CapacityConfig()
-    ends = rests[rests["kind"].isin(["full", "empty"])].sort_values("start").reset_index(drop=True)
+    if partial is None:
+        partial = partial_window(spec, config)
+    if partial:
+        ends = rests[rests["accepted"].to_numpy(dtype=bool)].sort_values("start").reset_index(drop=True)
+        ends = pd.concat([ends, partial_soc(ends, spec, config)], axis=1)
+        ends = ends[ends["soc_used"].to_numpy(dtype=bool)].reset_index(drop=True)
+        ends["kind"] = "rest"
+    else:
+        ends = rests[rests["kind"].isin(["full", "empty"])].sort_values("start").reset_index(drop=True)
     intervals = [(pd.Timestamp(a), pd.Timestamp(b)) for a, b in (mask or [])]
     if intervals and len(ends):
         inside = np.zeros(len(ends), dtype=bool)
@@ -468,6 +529,10 @@ def rest_chain(
         reason[0] = "start"
     chain["reason"] = reason
     chain["new_segment"] = (chain["reason"] != "").astype(int)
+    if partial:
+        for column in PARTIAL_COLUMNS:
+            chain[column] = ends[column].to_numpy(float)
+        return chain[CHAIN_COLUMNS + PARTIAL_COLUMNS]
     return chain[CHAIN_COLUMNS]
 
 
@@ -491,6 +556,11 @@ def rest_pairs(chain: pd.DataFrame, config: CapacityConfig | None = None) -> pd.
     each start (``config.rest_time = "reading"``, version 0.3), or between the starts
     (``"start"``). The charge is the same in both: no current flows through the meter in a
     rest, but the battery's own supply drains it while its voltage relaxes.
+
+    A chain of the partial window (version 0.5: it has the column ``soc``) gives pairs of kind ``P``
+    with ``x`` the change of the curve's state of charge, ``sigma_x`` the two rests' ``soc_sigma`` in
+    quadrature, and ``dx_dg`` (the change of ``x`` per unit of the voltage meter's gain) after
+    ``PAIR_COLUMNS``.
     """
     config = config or CapacityConfig()
     a = chain.iloc[:-1].reset_index(drop=True)
@@ -517,7 +587,15 @@ def rest_pairs(chain: pd.DataFrame, config: CapacityConfig | None = None) -> pd.
         pairs["dt_days"] += (read_b - read_a) / 1440.0
     pairs["u_start"] = a["ocv_v"].to_numpy(float)
     pairs["u_end"] = b["ocv_v"].to_numpy(float)
+    partial = "soc" in chain.columns
+    if partial:
+        pairs["kind"] = "P"
+        pairs["x"] = b["soc"].to_numpy(float) - a["soc"].to_numpy(float)
+        pairs["sigma_x"] = np.hypot(a["soc_sigma"].to_numpy(float), b["soc_sigma"].to_numpy(float))
+        pairs["dx_dg"] = b["soc_dg"].to_numpy(float) - a["soc_dg"].to_numpy(float)
     pairs = pairs[(b["new_segment"] == 0).to_numpy()].reset_index(drop=True)
     pairs["sigma_q_ah"] = config.sigma_q_rel * pairs["throughput_ah"].abs()
+    if partial:
+        return pairs[PAIR_COLUMNS + ["dx_dg"]]
     pairs["sigma_x"] = np.sqrt(2.0) * config.sigma_soc_edge
     return pairs[PAIR_COLUMNS]

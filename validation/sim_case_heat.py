@@ -135,6 +135,8 @@ def summary(table: pd.DataFrame) -> list[dict]:
     rows = []
     for setting, t in common.by_setting(table, SETTINGS):
         rows.append(common.r_row(setting, t))
+        if "estimated_months_04" in t:  # version 0.5: R against release 0.4.0
+            rows.append(common.r_row(setting, t, against="04"))
         n = len(t)
         ok = int(t["t1a_ok"].sum())
         rows.append({

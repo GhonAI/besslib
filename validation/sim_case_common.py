@@ -22,10 +22,12 @@ def base_row(setting: str, seed: int) -> dict:
     return {"setting": setting, "seed": int(seed), **sim_truth.tags()}
 
 
-def recorder(case: str, settings: dict, setting: str, seed: int, signals: str = "measured", on_month=None):
+def recorder(case: str, settings: dict, setting: str, seed: int, signals: str = "measured", on_month=None,
+             curve: bool = False):
+    """The pack's recorder; ``curve``: its documents keep the cell curve of ``sim.spec`` (version 0.5, case 5 only)."""
     cfg = settings[setting]
     return sim_truth.Recorder(cfg.get("case", case), cfg["months"], seed, cfg.get("overrides"), signals=signals,
-                              on_month=on_month)
+                              on_month=on_month, curve=curve)
 
 
 def seed_set(table: pd.DataFrame) -> str:
@@ -62,6 +64,16 @@ def pass_range_text() -> str:
     return f"{lo:.0%}-{hi:.0%} of month ends with a band"
 
 
+def without_curve(spec):
+    """The pack's documents without the cell curve (version 0.5), as a field system whose metadata has none."""
+    return replace(spec, ocv_curve=None, ocv_hysteresis_v=None)
+
+
+def shifted_curve(spec, volts: float):
+    """The pack's documents with the cell curve given ``volts`` too high at every point (T5e)."""
+    return replace(spec, ocv_curve=tuple((s, v + volts) for s, v in spec.ocv_curve))
+
+
 def without_limits(spec):
     """The pack's documents without the voltage limits, as a field system whose metadata has none."""
     return replace(spec, voltage_max_v=None, voltage_min_v=None)
@@ -87,17 +99,21 @@ def estimated_counts(reduced, spec, start, months, mask=None) -> dict:
     from besslib.soh.config import CapacityConfig
 
     out = {}
-    for name, config in (("estimated_months", CapacityConfig()), ("estimated_months_02", CapacityConfig().v0_2())):
+    for name, config in (("estimated_months", CapacityConfig()), ("estimated_months_02", CapacityConfig().v0_2()),
+                         ("estimated_months_04", CapacityConfig().v0_4())):
         table = capacity_table(reduced, spec, start, months, config, mask)
         out[name] = int((table["status"] == sim_truth.OK).sum())
     return out
 
 
-def r_row(setting: str, t: pd.DataFrame, judged: bool = True) -> dict:
-    """The row of check R: not fewer estimated month ends than with the 0.2 settings on the same packs."""
-    new, old = int(t["estimated_months"].sum()), int(t["estimated_months_02"].sum())
-    fewer = int((t["estimated_months"] < t["estimated_months_02"]).sum())
-    return {"check": "R", "what": f"{setting}: estimated month ends against the 0.2 settings on the same packs"
+def r_row(setting: str, t: pd.DataFrame, judged: bool = True, against: str = "02") -> dict:
+    """The row of check R: not fewer estimated month ends than with the settings of an earlier release on the same
+    packs (``against``: ``"02"`` release 0.2.0, ``"04"`` release 0.4.0, version 0.5's R)."""
+    column = f"estimated_months_{against}"
+    new, old = int(t["estimated_months"].sum()), int(t[column].sum())
+    fewer = int((t["estimated_months"] < t[column]).sum())
+    name = {"02": "0.2", "04": "0.4"}[against]
+    return {"check": "R", "what": f"{setting}: estimated month ends against the {name} settings on the same packs"
                                   + ("" if judged else " (reported, not judged)"),
             "result": f"{new} against {old}; packs with fewer: {fewer} of {len(t)}",
             "pass_if": "not fewer" if judged else "information", "passed": bool(new >= old) if judged else ""}

@@ -40,7 +40,7 @@ def _validation_mask(system_id: int):
 def test_sample_reproduces_the_held_out_record(sample):
     """The shipped sample, reduced once with the frozen settings, gives the held-out record of
     system 05 exactly: every field, band, count, method text and hash. The settings are today's, or
-    release 0.3.0's while the result file is still that release's (between releases, until the
+    release 0.4.0's while the result file is still that release's (between releases, until the
     held-out run of the next one rewrites it); no other settings are accepted."""
     import json
 
@@ -51,7 +51,7 @@ def test_sample_reproduces_the_held_out_record(sample):
         pytest.skip("validation/ is not present (the check needs the repository checkout)")
     reduced, spec = sample
     want = json.loads(expected.read_text())
-    settings = {config_hash(c): c for c in (CapacityConfig(), CapacityConfig().v0_3())}
+    settings = {config_hash(c): c for c in (CapacityConfig(), CapacityConfig().v0_4())}
     assert want["capacity_config_hash"] in settings
     config = settings[want["capacity_config_hash"]]
     record = annex_vii(None, spec, reduced=reduced, mask=_validation_mask(5), capacity_config=config)

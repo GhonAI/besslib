@@ -201,7 +201,7 @@ def estimate_efficiency(
             raise ValueError("give a frame, rests or reduced tables")
     if "kind" not in rests.columns:
         rests = operating_rests(rests, spec, capacity_config, mask=mask)
-    chain = rest_chain(rests, spec, capacity_config, mask=mask)
+    chain = rest_chain(rests, spec, capacity_config, mask=mask, partial=False)  # loops run between full and empty rests
     loops = efficiency_loops(rests, chain, kind)
     ready = levels_from(rests, capacity_config)
     ready_days = float(days([ready])[0]) if pd.notna(ready) else math.inf

@@ -106,7 +106,9 @@ def synthetic_rows(digest: str) -> list[tuple]:
                 raise SystemExit(f"{path.name} holds results of {sorted(set(t['config_hash']))}, not of {digest}: rerun synthetic_coverage.py")
             tables[seeds] = t
     rows = []
-    v6_rule, w_rule = "85-95 % and mean error within 2 sd / sqrt(n)", f"median half-width <= {sc.W_FADE_FACTOR:.1f} x release 0.2.0's"
+    lo, hi = sc.PASS_RANGE
+    v6_rule = f"{lo * 100:.0f}-{hi * 100:.0f} % and mean error within 2 sd / sqrt(n)"
+    w_rule = f"median half-width <= {sc.W_FADE_FACTOR:.1f} x release 0.2.0's"
 
     def fade_pair(t: pd.DataFrame, judged: bool) -> list[tuple]:
         v, w = sc.v6_prime(t), sc.w_fade(t)

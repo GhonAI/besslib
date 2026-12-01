@@ -369,6 +369,8 @@ def summary(table: pd.DataFrame) -> list[dict]:
         rows.append(row)
     for s in present:
         rows.append(common.r_row(s, packs[packs["setting"] == s]))
+        if "estimated_months_04" in packs[packs["setting"] == s]:  # version 0.5: R against release 0.4.0
+            rows.append(common.r_row(s, packs[packs["setting"] == s], against="04"))
     if "D0" in present:
         width = float(packs.loc[packs["setting"] == "D0", "median_band_points"].median())
         old = width_02()

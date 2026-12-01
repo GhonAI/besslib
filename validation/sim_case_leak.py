@@ -136,6 +136,8 @@ def summary(table: pd.DataFrame) -> list[dict]:
             "pass_if": "information (T3c)" if setting.endswith("-off") else "85-95 % of month ends with a band",
             "passed": "" if setting.endswith("-off") else bool(n and PASS_HOLD[0] <= share <= PASS_HOLD[1])})
         rows.append(common.r_row(setting, t))
+        if "estimated_months_04" in t:  # version 0.5: R against release 0.4.0
+            rows.append(common.r_row(setting, t, against="04"))
         d = int(t["detected"].sum())
         dshare = common.fraction(d, len(t))
         control = setting.startswith("leak0")
